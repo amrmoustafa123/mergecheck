@@ -17,9 +17,9 @@ spec:
     spec:
       containers:
       - name: mergecheck
-        image: mergecheck/mergecheck:latest
+        image: nginx:alpine
         ports:
-        - containerPort: 8080
+        - containerPort: 80
         env:
         - name: PORT
           value: "8080"
@@ -79,5 +79,5 @@ spec:
     app: mergecheck
   ports:
   - port: 8080
-    targetPort: 8080
+    targetPort: 80
   type: ClusterIP
