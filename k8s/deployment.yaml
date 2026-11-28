@@ -1,0 +1,83 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mergecheck
+  namespace: default
+  labels:
+    app: mergecheck
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: mergecheck
+  template:
+    metadata:
+      labels:
+        app: mergecheck
+    spec:
+      containers:
+      - name: mergecheck
+        image: mergecheck/mergecheck:latest
+        ports:
+        - containerPort: 8080
+        env:
+        - name: PORT
+          value: "8080"
+        - name: NAMESPACE
+          value: "default"
+        - name: GITHUB_WEBHOOK_SECRET
+          valueFrom:
+            secretKeyRef:
+              name: mergecheck-secrets
+              key: github-webhook-secret
+        - name: GEMINI_API_KEY
+          valueFrom:
+            secretKeyRef:
+              name: mergecheck-secrets
+              key: gemini-api-key
+        - name: GITHUB_APP_ID
+          valueFrom:
+            secretKeyRef:
+              name: mergecheck-secrets
+              key: github-app-id
+        - name: GITHUB_APP_PRIVATE_KEY
+          valueFrom:
+            secretKeyRef:
+              name: mergecheck-secrets
+              key: github-app-private-key
+        - name: JOB_IMAGE
+          value: "mergecheck/sandbox:latest"
+        - name: JOB_ACTIVE_DEADLINE_SEC
+          value: "60"
+        - name: JOB_CPU_REQUEST
+          value: "100m"
+        - name: JOB_CPU_LIMIT
+          value: "500m"
+        - name: JOB_MEMORY_REQUEST
+          value: "128Mi"
+        - name: JOB_MEMORY_LIMIT
+          value: "512Mi"
+        - name: DASHBOARD_URL
+          value: "https://mergecheck.deni.ftp.sh"
+        resources:
+          requests:
+            cpu: "100m"
+            memory: "128Mi"
+          limits:
+            cpu: "500m"
+            memory: "512Mi"
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mergecheck
+  namespace: default
+  labels:
+    app: mergecheck
+spec:
+  selector:
+    app: mergecheck
+  ports:
+  - port: 8080
+    targetPort: 8080
+  type: ClusterIP

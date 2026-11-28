@@ -1,0 +1,54 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: mergecheck-pr-{{PR_NUMBER}}
+  namespace: default
+  labels:
+    app: mergecheck
+    component: pr-sandbox
+    pr-number: "{{PR_NUMBER}}"
+    repo-owner: "{{REPO_OWNER}}"
+    repo-name: "{{REPO_NAME}}"
+spec:
+  activeDeadlineSeconds: 60
+  backoffLimit: 0
+  template:
+    metadata:
+      labels:
+        app: mergecheck
+        pr: "{{PR_NUMBER}}"
+    spec:
+      restartPolicy: Never
+      activeDeadlineSeconds: 60
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+      containers:
+      - name: pr-sandbox
+        image: mergecheck/sandbox:latest
+        command: ["/bin/sh", "-c"]
+        args: ["git clone -b {{PR_BRANCH}} --depth 1 https://x-access-token:{{GITHUB_TOKEN}}@github.com/{{REPO_OWNER}}/{{REPO_NAME}}.git /repo && cd /repo && go test ./..."]
+        resources:
+          requests:
+            cpu: "100m"
+            memory: "128Mi"
+          limits:
+            cpu: "500m"
+            memory: "512Mi"
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+          seccompProfile:
+            type: RuntimeDefault
+        env:
+        - name: PR_NUMBER
+          value: "{{PR_NUMBER}}"
+        - name: REPO_OWNER
+          value: "{{REPO_OWNER}}"
+        - name: REPO_NAME
+          value: "{{REPO_NAME}}"
+        - name: GITHUB_TOKEN
+          value: "{{GITHUB_TOKEN}}"

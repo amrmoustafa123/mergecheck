@@ -1,0 +1,20 @@
+{
+  "name": "mergecheck",
+  "version": "1.0.0",
+  "description": "Project 2 (MergeCheck) is an Automated AI Pull Request Security & Load-Testing Sandbox written in Go and hosted on your k3s cluster (e.g., at mergecheck.deni.ftp.sh).",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "commonjs",
+  "dependencies": {
+    "@types/react": "^19.3.3",
+    "@types/react-dom": "^19.3.0",
+    "ts-node": "^10.9.2",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0"
+  }
+}

@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MergeCheck - PR Security & Load-Testing Sandbox</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #0f172a; color: #f8fafc; line-height: 1.6; }
+  .container { max-width: 1200px; margin: 0 auto; padding: 2rem; }
+  header { text-align: center; margin-bottom: 3rem; }
+  h1 { font-size: 2.5rem; margin-bottom: 0.5rem; background: linear-gradient(135deg, #3b82f6, #8b5cf6); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+  p.subtitle { color: #94a3b8; font-size: 1.1rem; }
+
+  .card { background: #1e293b; border-radius: 0.75rem; padding: 1.5rem; margin-bottom: 1.5rem; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); border: 1px solid #334155; }
+  .card h3 { color: #3b82f6; margin-bottom: 1rem; font-size: 1.25rem; display: flex; align-items: center; gap: 0.5rem; }
+
+  .form-group { margin-bottom: 1rem; }
+  label { display: block; margin-bottom: 0.5rem; color: #cbd5e1; font-size: 0.9rem; font-weight: 600; }
+  input[type="text"], input[type="url"] { width: 100%; padding: 0.75rem; border: 1px solid #475569; border-radius: 0.5rem; background: #0f172a; color: #f8fafc; font-size: 1rem; }
+  input[type="text"]:focus, input[type="url"]:focus { outline: none; border-color: #3b82f6; }
+
+  button { background: linear-gradient(135deg, #3b82f6, #8b5cf6); color: white; border: none; padding: 0.75rem 1.5rem; border-radius: 0.5rem; font-size: 1rem; font-weight: 600; cursor: pointer; transition: transform 0.2s, box-shadow 0.2s; width: 100%; }
+  button:hover { transform: translateY(-2px); box-shadow: 0 10px 15px -3px rgba(59, 130, 246, 0.4); }
+  button:active { transform: translateY(0); }
+  button:disabled { opacity: 0.6; cursor: not-allowed; transform: none; }
+
+  #results { display: none; margin-top: 2rem; }
+  .status-badge { display: inline-block; padding: 0.25rem 0.75rem; border-radius: 9999px; font-size: 0.875rem; font-weight: 700; text-transform: uppercase; }
+  .status-approve { background: #10b981; color: white; }
+  .status-block { background: #ef4444; color: white; }
+  .status-pending { background: #f59e0b; color: white; }
+
+  .metric-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 1rem; margin: 1rem 0; }
+  .metric { background: #0f172a; padding: 1rem; border-radius: 0.5rem; border: 1px solid #334155; }
+  .metric .value { font-size: 1.5rem; font-weight: 700; color: #3b82f6; }
+  .metric .label { font-size: 0.8rem; color: #94a3b8; margin-top: 0.25rem; }
+
+  pre { background: #0f172a; padding: 1rem; border-radius: 0.5rem; border: 1px solid #334155; overflow-x: auto; font-size: 0.875rem; }
+  .loading { display: inline-block; width: 1.25rem; height: 1.25rem; border: 2px solid #334155; border-top-color: #3b82f6; border-radius: 50%; animation: spin 1s linear infinite; vertical-align: middle; margin-right: 0.5rem; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .sample-prs { display: flex; gap: 0.5rem; flex-wrap: wrap; margin-top: 1rem; }
+  .sample-btn { background: #334155; font-size: 0.85rem; padding: 0.5rem 1rem; }
+  .sample-btn:hover { background: #475569; }
+
+  /* React app will be injected here */
+  #root { min-height: 400px; }
+</style>
+</head>
+<body>
+<div class="container">
+  <header>
+    <h1>MergeCheck</h1>
+    <p class="subtitle">Automated AI Pull Request Security & Load-Testing Sandbox</p>
+  </header>
+
+  <div class="card">
+    <h3>🚀 Submit a Pull Request</h3>
+    <div class="form-group">
+      <label for="prUrl">GitHub PR URL</label>
+      <input type="url" id="prUrl" placeholder="https://github.com/owner/repo/pull/123">
+    </div>
+    <div class="sample-prs">
+      <button type="button" class="sample-btn" onclick="loadSample('https://github.com/owner/repo/pull/1')">Sample PR #1</button>
+      <button type="button" class="sample-btn" onclick="loadSample('https://github.com/owner/repo/pull/42')">Sample PR #42</button>
+    </div>
+    <button id="submitBtn" onclick="submitPR()">Run MergeCheck Pipeline</button>
+  </div>
+
+  <div id="react-root"></div>
+
+  <div id="results" class="card">
+    <h3>📊 Pipeline Results</h3>
+    <div id="statusContainer"></div>
+    <div class="metric-grid" id="metrics"></div>
+    <div class="form-group">
+      <label>AI Verdict Summary</label>
+      <pre id="verdictSummary"></pre>
+    </div>
+    <div class="form-group">
+      <label>Security Findings</label>
+      <pre id="securityFindings"></pre>
+    </div>
+    <div class="form-group">
+      <label>Container Logs</label>
+      <pre id="containerLogs"></pre>
+    </div>
+  </div>
+</div>
+
+<!-- React 18 via CDN -->
+<script src="https://cdn.jsdelivr.net/npm/react@18.3.1/umd/react.production.min.js" crossorigin></script>
+<script src="https://cdn.jsdelivr.net/npm/react-dom@18.3.1/umd/react-dom.production.min.js" crossorigin></script>
+<script src="https://cdn.jsdelivr.net/npm/@babel@7.24.6/dist/lib/transpileModule.min.js"></script>
+
+<script>
+// React Component for the MergeCheck dashboard
+function PRSubmitForm() {
+  const [prUrl, setPrUrl] = React.useState('');
+  const [status, setStatus] = React.useState('ready');
+  const [results, setResults] = React.useState(null);
+  const [loading, setLoading] = React.useState(false);
+
+  const loadSample = (url) => {
+    setPrUrl(url);
+  };
+
+  const submitPR = async () => {
+    if (!prUrl) {
+      alert('Please enter a GitHub PR URL');
+      return;
+    }
+    setLoading(true);
+    setStatus('submitting');
+    
+    try {
+      const response = await fetch('http://localhost:8080/api/pr', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-MergeCheck-Secret': 'mergecheck-webhook-secret'
+        },
+        body: JSON.stringify({ prUrl })
+      });
+      
+      const data = await response.json();
+      setStatus(data.status || 'pending');
+      setResults(data);
+    } catch (error) {
+      setStatus('error');
+      alert('Error: ' + error.message);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const fetchPRStatus = async (prId) => {
+    try {
+      const response = await fetch(`http://localhost:8080/api/pr/${prId}`, {
+        headers: {
+          'X-MergeCheck-Secret': 'mergecheck-webhook-secret'
+        }
+      });
+      const data = await response.json();
+      setResults(data);
+      setStatus(data.status || 'pending');
+    } catch (error) {
+      alert('Error fetching status: ' + error.message);
+    }
+  };
+
+  React.useEffect(() => {
+    // Initialize with dashboard load
+    setStatus('ready');
+  }, []);
+
+  return React.createElement('div', null,
+    React.createElement('div', { className: 'card' },
+      React.createElement('h3', null, '🚀 Submit a Pull Request'),
+      React.createElement('div', { className: 'form-group' },
+        React.createElement('label', null, 'GitHub PR URL'),
+        React.createElement('input', {
+          type: 'url',
+          id: 'prUrl',
+          value: prUrl,
+          onChange: (e) => setPrUrl(e.target.value),
+          placeholder: 'https://github.com/owner/repo/pull/123'
+        })
+      ),
+      React.createElement('div', { className: 'sample-prs' },
+        React.createElement('button', {
+          type: 'button',
+          className: 'sample-btn',
+          onClick: () => loadSample('https://github.com/owner/repo/pull/1')
+        }, 'Sample PR #1'),
+        React.createElement('button', {
+          type: 'button',
+          className: 'sample-btn',
+          onClick: () => loadSample('https://github.com/owner/repo/pull/42')
+        }, 'Sample PR #42')
+      ),
+      React.createElement('button', {
+        type: 'button',
+        id: 'submitBtn',
+        className: 'button',
+        onClick: submitPR,
+        disabled: loading
+      }, loading ? 'Running pipeline...' : 'Run MergeCheck Pipeline')
+    ),
+    results ? React.createElement('div', { className: 'card', style: { marginTop: '1.5rem' } },
+      React.createElement('h3', null, '📊 Pipeline Results'),
+      React.createElement('div', { id: 'statusContainer' }),
+      React.createElement('div', { className: 'metric-grid', id: 'metrics' }),
+      React.createElement('pre', { id: 'verdictSummary' }),
+      React.createElement('pre', { id: 'securityFindings' }),
+      React.createElement('pre', { id: 'containerLogs' })
+    ) : null)
+  );
+}
+
+// Render the React app
+const appElement = document.getElementById('react-root');
+ReactDOM.render(React.createElement(PRSubmitForm), appElement);
+
+// Initialize API connectivity demo
+console.log('MergeCheck React Dashboard loaded');
+console.log('API endpoints available at http://localhost:8080/api/pr');
+</script>
+</body>
+</html>

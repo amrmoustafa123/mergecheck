@@ -1,0 +1,16 @@
+apiVersion: traefik.containo.us/v1alpha1
+kind: IngressRoute
+metadata:
+  name: mergecheck
+  namespace: default
+spec:
+  entryPoints:
+    - websecure
+  routes:
+  - match: Host(`mergecheck.deni.ftp.sh`) && PathPrefix(`/`)
+    kind: Rule
+    services:
+    - name: mergecheck
+      port: 8080
+  tls:
+    - secretName: mergecheck-tls-cert
