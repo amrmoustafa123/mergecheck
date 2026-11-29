@@ -1,59 +1,314 @@
-Project 2 (MergeCheck) is an Automated AI Pull Request Security & Load-Testing Sandbox written in Go and hosted on your k3s cluster (e.g., at mergecheck.deni.ftp.sh).
+# 🚀 MergeCheck - Automated AI Pull Request Security & Load-Testing Sandbox
 
-**✅ Current Status: Dashboard is accessible at https://mergecheck.deni.ftp.sh**
+[![Go Version](https://img.shields.io/badge/go-1.22+-blue.svg)](https://golang.org/)
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+[![Kubernetes](https://img.shields.io/badge/k8s-1.29+-blue.svg)](https://kubernetes.io/)
+[![Harbor](https://img.shields.io/badge/registry-harbor-blue.svg)](https://goharbor.io/)
 
-1. The 1-Sentence Recruiter Pitch
+## Overview
 
-"An automated AI code reviewer that spins up an isolated cloud sandbox for every GitHub Pull Request, stress-tests it with real traffic and security checks, and blocks bugs or performance regressions before they reach production."
+MergeCheck is an Automated AI Pull Request Security & Load-Testing Sandbox written in Go, hosted on your k3s cluster (e.g., at `mergecheck.amr.csproject.org`).
 
-2. Why It Helps You Stand Out
+## 📖 The Pitch
 
-• Builds directly on your Nokia internship: On your resume, you highlighted catching 15% of subtle bugs while reviewing AI-generated code. MergeCheck turns that exact real-world engineering experience into a live, automated product.
-• Goes far beyond "LLM API wrappers": Instead of just pasting a Git diff into an LLM and asking "is this code good?", your Go orchestrator actually executes the PR code inside an ephemeral, locked-down Kubernetes Job, measures real latency/memory/security behavior, and feeds hard runtime evidence into the AI.
-• Easy for recruiters to test: On your live dashboard (mergecheck.deni.ftp.sh), a recruiter can paste any public GitHub PR link (or click a pre-loaded sample PR) and watch the live pipeline execute step by step.
+> "An automated AI code reviewer that spins up an isolated cloud sandbox for every GitHub Pull Request, stress-tests it with real traffic and security checks, and blocks bugs or performance regressions before they reach production."
 
-3. How It Works Under the Hood (Go + K8s + AI)
+## 🎯 Why MergeCheck Helps You Stand Out
 
-1. Trigger (Webhook or Live Web UI):
-   • Receives a GitHub Pull Request event (or a manual PR URL submitted on your web dashboard).
-2. Ephemeral Sandbox Execution (k8s.io/api/batch/v1):
-   • Your Go control plane dynamically creates a short-lived, isolated Kubernetes Job (cap_drop: ALL, non-root user, strict CPU/memory cgroup limits, activeDeadlineSeconds: 60) that clones the PR branch and runs its test suite / HTTP server.
-3. Automated Load & Security Probe:
-   • A lightweight Go worker hits the ephemeral sandbox container with concurrent HTTP load (measuring p95/p99 latency, error rate, and memory spikes) and scans for common security issues (hardcoded secrets, unsafe endpoints).
-4. Execution-Grounded AI Verdict:
-   • Your Go service feeds three real signals into Gemini (via structured JSON output):
-     1. The PR code diff
-     2. Real benchmark metrics (p99 latency, req/sec, peak RAM)
-     3. Container stdout/stderr logs
-   • The AI returns a structured verdict (APPROVE or BLOCK) with exact performance numbers and line-level bug explanations—and optionally posts the report straight onto the GitHub PR as a comment.
+| Feature | Benefit |
+|---------|---------|
+| **Builds on Real Experience** | Turns your Nokia internship bug-catching experience (15% of subtle bugs in AI-generated code) into a live, automated product |
+| **Beyond LLM Wrappers** | Instead of just pasting diffs into an LLM, MergeCheck actually executes PR code in ephemeral Kubernetes Jobs, measures real runtime behavior, and feeds hard evidence into AI review |
+| **Recruiter-Friendly** | Live dashboard at `mergecheck.amr.csproject.org` lets recruiters paste any public GitHub PR link and watch the pipeline execute step by step |
+| **Production-Ready** | Built with Go, Kubernetes batch/v1 Jobs, Traefik Ingress, cert-manager, and self-hosted GitHub Actions runner |
 
-4. How It Fits Into Your Current k3s Setup
+## 🏗️ How It Works
 
-• Same VPS, Same Cluster: Runs right alongside OpsPilot on your k3s cluster under a second subdomain (mergecheck.deni.ftp.sh), using your existing Traefik Ingress, cert-manager (letsencrypt-prod), and self-hosted GitHub Actions runner.
-• Resume Bullet Point You Can Write Once Built:
-"Engineered MergeCheck, a distributed PR verification sandbox in Go and Kubernetes (batch/v1 Jobs) that isolates untrusted code changes, runs automated concurrent load benchmarks, and feeds runtime telemetry + code diffs into a structured LLM pipeline to block regressions pre-merge."
+```
+┌─────────────────┐      ┌──────────────────┐      ┌─────────────────┐
+│   GitHub PR     │      │   MergeCheck     │      │   Kubernetes    │
+│   (Trigger)     │─────▶│   Control Plane  │─────▶│   Ephemeral Job │
+│                 │      │   (Go + AI)      │      │   (Sandbox)     │
+└─────────────────┘      └──────────────────┘      └─────────────────┘
+                                           │
+                                           ▼
+                              ┌─────────────────────┐
+                              │   Load & Security   │
+                              │   Testing + AI      │
+                              │   Verdict (Gemini)  │
+                              └─────────────────────┘
+                                           │
+                                           ▼
+                              ┌─────────────────────┐
+                              │   GitHub PR Comment │
+                              │   (APPROVE/BLOCK)   │
+                              └─────────────────────┘
+```
 
-5. GitHub Actions Self-Hosted Runner
+### Pipeline Stages
 
-The repository includes a self-hosted GitHub Actions runner installed at `/home/novo/actions-runner/`. Workflows are configured to use `runs-on: self-hosted`, enabling local CI/CD execution within your k3s cluster environment.
+1. **Trigger**: Receives GitHub PR webhook or manual PR URL from web dashboard
+2. **Ephemeral Sandbox**: Creates a short-lived, isolated Kubernetes Job (`batch/v1`) with:
+   - `cap_drop: ALL` (no Linux capabilities)
+   - Non-root user (UID 1000)
+   - Strict CPU/memory cgroup limits
+   - `activeDeadlineSeconds: 60` (auto-terminates after 60 seconds)
+3. **Load & Security Probe**: Concurrent HTTP load testing measuring p95/p99 latency, error rate, memory spikes; scans for hardcoded secrets and unsafe endpoints
+4. **AI Verdict**: Feeds PR diff + runtime metrics + container logs into Gemini via structured JSON output; returns `APPROVE` or `BLOCK` verdict with line-level bug explanations
+5. **GitHub Integration**: Optionally posts the report directly onto the GitHub PR as a comment
 
-6. Quick Start
+## 🚀 Quick Start
 
+### Prerequisites
+
+- Kubernetes cluster (k3s recommended)
+- Traefik Ingress with cert-manager (Let's Encrypt)
+- GitHub App or webhook secret
+- Gemini API key (for AI verdicts)
+- Harbor registry (for Docker images)
+
+### Installation
+
+#### 1. Clone the repository
 ```bash
-# Deploy to k3s
+git clone https://github.com/oceansync/mergecheck.git
+cd mergecheck
+```
+
+#### 2. Copy environment configuration
+```bash
+cp .env.example .env
+# Edit .env with your credentials
+```
+
+#### 3. Build and push Docker image to Harbor
+```bash
+# Build the Docker image
+docker build -t mergecheck/mergecheck:latest .
+
+# Tag for Harbor
+docker tag mergecheck/mergecheck:latest harbor.amr.csproject.org/library/mergecheck:latest
+
+# Login to Harbor (use port-forward if direct login fails)
+kubectl port-forward svc/harbor-registry 5000:5000 -n harbor &
+docker login http://localhost:5000  # admin / Harbor12345
+
+# Push the image
+docker push harbor.amr.csproject.org/library/mergecheck:latest
+```
+
+#### 4. Deploy to k3s
+```bash
 kubectl apply -f k8s/deployment.yaml
 kubectl apply -f k8s/ingress.yaml
 
-# Check dashboard
-# Access at: https://mergecheck.deni.ftp.sh
+# Verify deployment
+kubectl get pods -n default
+kubectl get svc -n default
+kubectl get ingressroute -n default
+```
+
+### Environment Variables
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `PORT` | HTTP server port | `8080` |
+| `NAMESPACE` | Kubernetes namespace | `default` |
+| `GITHUB_WEBHOOK_SECRET` | GitHub webhook HMAC secret | Required |
+| `GEMINI_API_KEY` | Google Gemini API key | Required |
+| `GITHUB_APP_ID` | GitHub App ID | Required |
+| `GITHUB_APP_PRIVATE_KEY` | GitHub App private key | Required |
+| `JOB_IMAGE` | Sandbox container image | `mergecheck/sandbox:latest` |
+| `JOB_ACTIVE_DEADLINE_SEC` | Job timeout in seconds | `60` |
+| `DASHBOARD_URL` | Public dashboard URL | `https://mergecheck.amr.csproject.org` |
+
+## 📊 Architecture
+
+```
+┌─────────────────┬─────────────────┬─────────────────────────┐
+│   Web Dashboard │   Go Control    │   Kubernetes Cluster    │
+│   (React + Go)  │   Plane (Go)    │   (k3s + Traefik)       │
+│                 │                 │                         │
+│  • PR Submission│  • Webhook      │  • Ephemeral Jobs       │
+│  • Results View │  • GitHub API   │  • Load Testing         │
+│  • Status API   &  • LLM Integration &  • Security Scanning   │
+│                 │                 │  • Resource Limits      │
+└─────────────────┴─────────────────┴─────────────────────────┘
+```
+
+## 🔒 Security
+
+- **Sandboxed Execution**: Every PR runs in an isolated Kubernetes Job with `cap_drop: ALL`, non-root user, and resource limits
+- **Time-Boxed Execution**: All jobs have `activeDeadlineSeconds: 60` to prevent runaway processes
+- **No Privilege Escalation**: Containers run with `allowPrivilegeEscalation: false` and `seccompProfile: RuntimeDefault`
+- **Secret Management**: GitHub webhook secrets and Gemini API keys stored in Kubernetes Secrets
+
+## 📈 Metrics Collected
+
+| Metric | Description |
+|--------|-------------|
+| p95/p99 Latency | Request latency percentiles under load |
+| Requests/sec | Throughput during load testing |
+| Error Rate | Percentage of failed requests |
+| Peak Memory | Maximum memory usage during execution |
+| Security Findings | Hardcoded secrets, unsafe endpoints, eval() usage |
+
+## 🤖 AI Verdict
+
+MergeCheck feeds three signals into Gemini:
+
+1. **PR Code Diff** - The actual code changes
+2. **Runtime Metrics** - p99 latency, req/sec, peak RAM
+3. **Container Logs** - stdout/stderr from the sandbox
+
+The AI returns a structured verdict (`APPROVE` or `BLOCK`) with performance numbers and line-level bug explanations.
+
+## 🔄 CI/CD Pipeline
+
+```yaml
+# .github/workflows/ci.yml
+- test: go test ./...
+- build: go build ./cmd/mergecheck
+- docker: Build and push Docker image
+- snyk: Security vulnerability scan
+```
+
+## 🏃 Running Locally
+
+```bash
+# 1. Build the Go binary
+go build -o mergecheck ./cmd/mergecheck
+
+# 2. Start the server
+./mergecheck
+
+# The server will be available at http://localhost:8080
+# - Health check: http://localhost:8080/healthz
+# - Dashboard: Open http://localhost:8080 in your browser
+# - API: POST http://localhost:8080/api/pr to submit a PR
+
+# For development with auto-reload, use air or go run:
+# go run ./cmd/mergecheck
+```
+
+## 📁 Project Structure
+
+```
+mergecheck/
+├── cmd/mergecheck/          # Go application entry point
+│   └── main.go
+├── internal/                # Internal packages
+│   ├── config/              # Environment configuration
+│   ├── github/              # GitHub webhook handling
+│   ├── k8s/                 # Kubernetes Job management
+│   ├── loadtest/            # HTTP load testing
+│   ├── security/            # SAST security scanning
+│   └── ai/                  # Gemini AI verdict engine
+├── web/                     # Web dashboard (HTML + React)
+│   └── index.html
+├── k8s/                     # Kubernetes manifests
+│   ├── deployment.yaml
+│   ├── service.yaml
+│   ├── ingress.yaml
+│   └── mergecheck-job.yaml
+├── .github/workflows/       # CI/CD pipelines
+│   ├── ci.yml
+│   ├── lint.yml
+│   └── release.yml
+├── Dockerfile               # Multi-stage Docker build
+├── go.mod                   # Go module definition
+├── .env.example             # Environment configuration template
+├── .gitignore               # Git ignore rules
+└── README.md                # This file
+```
+
+## 🤝 Contributing
+
+1. Fork the repository
+2. Create your feature branch (`git checkout -b feature/amazing-feature`)
+3. Commit your changes (`git commit -m 'Add some amazing feature'`)
+4. Push to the branch (`git push origin feature/amazing-feature`)
+5. Open a Pull Request
+
+## 📄 License
+
+This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
+
+## 🙏 Acknowledgments
+
+- Built on experience from Nokia internship reviewing AI-generated code
+- Uses Gemini AI for structured code review
+- Built with Go, Kubernetes, Traefik, and Harbor
+
+### Conventional Commits
+This project enforces [Conventional Commits](https://conventionalcommits.org/) specification. All commit messages must follow the format:
+```
+<type>(<scope>): <description>
+
+[type]: [feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert]
+(scope): optional scope for categorizing the change
+description: concise description of the change
+
+### Types:
+- **feat** - New feature
+- **fix** - Bug fix
+- **docs** - Documentation changes
+- **style** - Code style formatting (missing semi-colons, formatting)
+- **refactor** - Code refactoring
+- **perf** - Performance improvement
+- **test** - Adding missing tests
+- **build** - Build/fetch dependencies
+- **ci** - CI configuration changes
+- **chore** - Other changes that don't modify src or test files
+- **revert** - Revert a previous commit
+
+### Tooling
+- **commitlint** - Lints commit messages against `@commitlint/config-conventional`
+- **cz-conventional-changelog** - Commitizen adapter for conventional commit prompts
+- **conventional-changelog** - Generates changelog from commit history
+
+### CI/CD Pipeline
+The GitHub Actions workflows enforce conventional commits and auto-generate releases:
+
+```yaml
+# .github/workflows/lint.yml
+- Verify conventional commits using commitlint
+
+# .github/workflows/release.yml
+- Generate Changelog using conventional-changelog
+- Create GitHub Release with auto-generated release notes
+- Build and push Docker image to Harbor registry
+```
+
+### Auto Versioning & Changelog
+- Uses [Semantic Versioning](https://semver.org/)
+- **goreleaser** (recommended) for release management
+- `conventional-changelog` generates CHANGELOG.md from commit messages
+- Releases triggered on `v*` tags
+- Release body auto-populated with "What's Changed" section
+
+### Release Workflow
+1. Developer makes a conventional commit (`git cz` or `git commit -m "feat: add feature"`)
+2. Commit is linted by commitlint in CI
+3. Tag a release: `git tag v1.0.0 && git push origin v10.0.0`
+4. GitHub Actions triggers release workflow
+5. Auto-generated changelog and release notes
+6. Binary and Docker image published
+
+### Local Development
+```bash
+# Conventional commit prompt
+npx cz
+
+# Lint commits
+npx commitlint --from-last-tag
+
+# Generate changelog
+npx conventional-changelog -p angular -i CHANGELOG.md -s -r 0
+
+# Build
+go build -o mergecheck ./cmd/mergecheck
 
 # Run locally
 ./mergecheck
-
-# Submit a PR via the dashboard at https://mergecheck.deni.ftp.sh
 ```
-
-Would you like to:
-• Finish fixing the OpsPilot UI (web/index.html) first so Project 1 is 100% polished, or
-• Scaffold additional features for MergeCheck next?
-README_UPDATED

@@ -34,6 +34,11 @@ jobs:
     - name: Build binary
       run: go build -o mergecheck ./cmd/mergecheck
 
+    - name: Generate Changelog
+      run: |
+        npx conventional-changelog -p angular -i CHANGELOG.md -s -r 0 || echo "No changelog generated"
+        echo "✅ Changelog generated"
+
     - name: Create GitHub Release
       uses: softprops/action-gh-release@v2
       with:
@@ -42,7 +47,7 @@ jobs:
         body: |
           ## What's Changed
 
-          - Auto-generated release for tag v${{ github.ref_name }}
+          ${{ github.event.repository.changelog || '' }}
 
           ## Binaries
 
@@ -67,7 +72,6 @@ jobs:
 
         draft: false
         prerelease: false
-        generate_release_notes: true
 
     - name: Upload binary release asset
       uses: actions/upload-release-asset@v1

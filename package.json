@@ -4,7 +4,13 @@
   "description": "Project 2 (MergeCheck) is an Automated AI Pull Request Security & Load-Testing Sandbox written in Go and hosted on your k3s cluster (e.g., at mergecheck.deni.ftp.sh).",
   "main": "index.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "lint": "golangci-lint run ./...",
+    "build": "go build -o mergecheck ./cmd/mergecheck",
+    "release": "goreleaser release",
+    "release-docker": "goreleaser release --docker",
+    "cz": "cz",
+    "conventional-changelog": "conventional-changelog -p angular -i CHANGELOG.md -s"
   },
   "keywords": [],
   "author": "",
@@ -16,5 +22,16 @@
     "ts-node": "^10.9.2",
     "typescript": "^7.0.2",
     "vite": "^8.4.0"
+  },
+  "devDependencies": {
+    "@commitlint/config-conventional": "^19.6.0",
+    "commitizen": "^4.3.0",
+    "cz-conventional-changelog": "^3.3.0",
+    "commitlint": "^19.6.0"
+  },
+  "config": {
+    "commitizen": {
+      "path": "./node_modules/cz-conventional-changelog"
+    }
   }
 }

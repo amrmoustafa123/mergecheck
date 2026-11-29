@@ -13,4 +13,6 @@ spec:
     - name: mergecheck
       port: 8080
   tls:
-    - secretName: mergecheck-tls-cert
+    certResolver: "letsencrypt"
+    domains:
+      - main: "mergecheck.deni.ftp.sh"

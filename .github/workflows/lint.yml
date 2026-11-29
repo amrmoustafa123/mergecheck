@@ -5,6 +5,8 @@ on:
     branches: [ main, release/* ]
   pull_request:
     branches: [ main ]
+  commit:
+    types: [merged]
 
 jobs:
   lint:
@@ -52,3 +54,8 @@ jobs:
         else
           echo "⚠️ golangci-lint not installed, skipping"
         fi
+
+    - name: Verify conventional commits
+      run: |
+        npx commitlint --from HEAD~1 --rules @commitlint/config-conventional || exit 1
+        echo "✅ Conventional commits check passed"

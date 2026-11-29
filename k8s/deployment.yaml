@@ -17,9 +17,10 @@ spec:
     spec:
       containers:
       - name: mergecheck
-        image: nginx:alpine
+        image: harbor.deni.ftp.sh/library/mergecheck:latest
+        imagePullPolicy: Always
         ports:
-        - containerPort: 80
+        - containerPort: 8080
         env:
         - name: PORT
           value: "8080"
@@ -79,5 +80,5 @@ spec:
     app: mergecheck
   ports:
   - port: 8080
-    targetPort: 80
+    targetPort: 8080
   type: ClusterIP
