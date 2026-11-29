@@ -270,6 +270,14 @@ description: concise description of the change
 ### CI/CD Pipeline
 The GitHub Actions workflows enforce conventional commits and auto-generate releases:
 
+### 📊 Diagrams
+
+#### Architecture Diagram
+For the full architecture diagram, see `docs/architecture.mmd` which illustrates the complete flow from Git PR triggers through the Go control plane, Kubernetes ephemeral jobs, AI analysis, and GitHub integration.
+
+#### State Diagram
+For the state diagram showing the complete PR processing workflow, see `docs/state-diagram.mmd` which visualizes the states from idle through PR submission, sandbox creation, load testing, security scanning, AI verdict, and results posting.
+
 ```yaml
 # .github/workflows/lint.yml
 - Verify conventional commits using commitlint

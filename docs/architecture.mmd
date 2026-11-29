@@ -1,0 +1,85 @@
+# MergeCheck Architecture Diagram
+
+```mermaid
+flowchart TB
+    %% User Interfaces
+    subgraph UI["User Interfaces"]
+        direction TB
+        WD[Web Dashboard]\n(HTTP 8080)\nReact + HTML\n        GHD[GitHub Dashboard]\n        CD[GitHub CLI]
+    end
+
+    %% Git Triggers
+    subgraph GT["Git Triggers"]
+        direction TB
+        PRW[PR Webhook]\nGitHub Webhook\n        PRM[Manual PR]\n        PRURL["PR URL Input"]
+    end
+
+    %% Go Control Plane
+    subgraph GoCP["Go Control Plane (HTTP Server)"]
+        direction TB
+        Main[main.go]\nHTTP Server\n        cfg[config.Load()]\n        K8s[k8s.Client]\n        GH[github.Client]\n        Mux[mux]\n        Srv[http.Server]
+    end
+
+    %% Kubernetes Cluster
+    subgraph K8S["Kubernetes Cluster"]
+        direction TB
+        NS[Namespace]\n(default)
+        JS[Job Sandbox]\nbatch/v1 Job\n        IG[Ingress]\n        SV[Service]\n        TR[Traefik Router]\n        CM[cert-manager]\n        HR[Harbor Registry]
+    end
+
+    %% AI & Processing
+    subgraph AI["AI & Processing"]
+        direction TB
+        GL[Load Test]\nHTTP Load Testing\n        SEC[Security Scan]\n        AI[Gemini AI]\n        AI/models/gemini-3.1-flash-lite\n        JSON[Structured JSON]\n        verdict[APPROVE/BLOCK]
+    end
+
+    %% GitHub Integration
+    subgraph GHInt["GitHub Integration"]
+        direction TB
+        PRC[PR Comment]\nAPPROVE/BLOCK\n        API[GitHub API]
+    end
+
+    %% Connections
+    GT -->|Webhook| GoCP
+    GT -->|PR URL| WD
+    WD -->|Submit PR| GoCP
+    GoCP -->|K8s Client| K8S
+    GoCP -->|GitHub Client| GHInt
+    GoCP -->|Config| cfg
+
+    GoCP -->|/webhook/github| GitHub Webhook Handler
+    GoCP -->|/api/pr| API Handler
+    GoCP -->|/| serveDashboard
+
+    K8S -->|Ephemeral Job| JS
+    JS -->|Container Logs| AI
+    JS -->|Metrics| GL
+    JS -->|Security| SEC
+
+    AI -->|Verdict (JSON)| verdict
+    AI -->|Feeds| JSON
+
+    verdict -->|PR Comment| GHInt
+    GL -->|p95/p99 metrics| AI
+    SEC -->|Findings| AI
+
+    style UI fill:#0f172a, stroke:#3b82f6, color:#f8fafc
+    style GoCP fill:#1e293b, stroke:#3b82f6, color:#f8fafc
+    style K8S fill:#0f172a, stroke:#ef4444, color:#f8fafc
+    style AI fill:#1e293b, stroke:#8b5cf6, color:#f8fafc
+    style GHInt fill:#0f172a, stroke:#10b981, color:#f8fafc
+```
+
+## Component Overview
+
+| Component | Technology | Responsibility |
+|-----------|-----------|----------------|
+| **Web Dashboard** | React + Vite | PR submission form, results display |
+| **Go Control Plane** | Go net/http | Routing, webhook handling, API endpoints |
+| **Kubernetes** | k3s + batch/v1 | Ephemeral sandbox jobs |
+| **Load Testing** | Go HTTP client | p95/p99 latency, error rate, memory |
+| **Security Scan** | Go-based SAST | Hardcoded secrets, unsafe endpoints |
+| **AI Engine** | Google Gemini | Structured verdict with bug explanations |
+| **GitHub Integration** | GitHub API | PR comments, status reporting |
+| **Harbor Registry** | Docker registry | Container image storage |
+| **Traefik Ingress** | Kubernetes | SSL/TLS, routing to services |

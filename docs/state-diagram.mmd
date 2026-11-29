@@ -1,0 +1,41 @@
+# MergeCheck State Diagram
+
+```mermaid
+stateDiagram-v2
+    [*] --> Idle: Application starts
+    Idle --> WaitingPR: Server listening on :8080
+    
+    %% PR Submission States
+    WaitingPR --> PRSubmitted: POST /api/pr received
+    PRSubmitted --> SandboxCreate: Initialize K8s Job
+    SandboxCreate --> LoadTest: Create ephemeral Job
+    LoadTest --> SecurityScan: Run concurrently
+    SecurityScan --> AIVerdict: Collect metrics + logs
+    AIVerdict --> Results: Gemini returns APPROVE/BLOCK
+    
+    %% Result States
+    Results --> PRApproved: verdict = APPROVE
+    Results --> PRBlocked: verdict = BLOCK
+    Results --> PRPending: timeout or error
+    
+    %% GitHub Integration
+    PRApproved --> GitComment: Post APPROVE comment
+    PRBlocked --> GitComment: Post BLOCK comment with findings
+    
+    %% Cleanup
+    GitComment --> JobTerminate: activeDeadlineSeconds (60s)
+    JobTerminate --> [*]: Job complete
+    
+    %% Error States
+    PRPending --> ErrorHandler: Network error or timeout
+    ErrorHandler --> Results: Fallback status
+    
+    %% Loop - can submit new PR
+    Results --> Idle: Clear dashboard, submit new PR
+    
+    note right of WaitingPR: Dashboard ready for PR URL\nInput: https://github.com/owner/repo/pull/X
+    
+    note right of AIVerdict: Gemini receives:\n1. PR Code Diff\n2. Runtime Metrics\n3. Container Logs\n\nReturns: Structured JSON\n  - verdict: APPROVE/BLOCK\n  - performance numbers\n  - line-level bug explanations
+    
+    note right of JobTerminate: Jobs auto-terminate after\n60 seconds (activeDeadlineSeconds)
+```
