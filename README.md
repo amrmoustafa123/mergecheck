@@ -240,6 +240,8 @@ This project is licensed under the MIT License - see the [LICENSE](LICENSE) file
 - Uses Gemini AI for structured code review
 - Built with Go, Kubernetes, Traefik, and Harbor
 
+## 🏢 Project Strucuture
+
 ### Conventional Commits
 This project enforces [Conventional Commits](https://conventionalcommits.org/) specification. All commit messages must follow the format:
 ```
@@ -265,10 +267,6 @@ description: concise description of the change
 ### Tooling
 - **commitlint** - Lints commit messages against `@commitlint/config-conventional`
 - **cz-conventional-changelog** - Commitizen adapter for conventional commit prompts
-- **conventional-changelog** - Generates changelog from commit history
-
-### CI/CD Pipeline
-The GitHub Actions workflows enforce conventional commits and auto-generate releases:
 
 ### 📊 Diagrams
 
@@ -277,6 +275,10 @@ For the full architecture diagram, see `docs/architecture.mmd` which illustrates
 
 #### State Diagram
 For the state diagram showing the complete PR processing workflow, see `docs/state-diagram.mmd` which visualizes the states from idle through PR submission, sandbox creation, load testing, security scanning, AI verdict, and results posting.
+- **conventional-changelog** - Generates changelog from commit history
+
+### CI/CD Pipeline
+The GitHub Actions workflows enforce conventional commits and auto-generate releases:
 
 ```yaml
 # .github/workflows/lint.yml
