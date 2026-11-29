@@ -13,14 +13,19 @@ MergeCheck is an Automated AI Pull Request Security & Load-Testing Sandbox writt
 
 > "An automated AI code reviewer that spins up an isolated cloud sandbox for every GitHub Pull Request, stress-tests it with real traffic and security checks, and blocks bugs or performance regressions before they reach production."
 
-## 🎯 Why MergeCheck Helps You Stand Out
+## 🎯 Why MergeCheck Stands Out
 
-| Feature | Benefit |
-|---------|---------|
-| **Builds on Real Experience** | Turns your Nokia internship bug-catching experience (15% of subtle bugs in AI-generated code) into a live, automated product |
-| **Beyond LLM Wrappers** | Instead of just pasting diffs into an LLM, MergeCheck actually executes PR code in ephemeral Kubernetes Jobs, measures real runtime behavior, and feeds hard evidence into AI review |
-| **Recruiter-Friendly** | Live dashboard at `mergecheck.amr.csproject.org` lets recruiters paste any public GitHub PR link and watch the pipeline execute step by step |
-| **Production-Ready** | Built with Go, Kubernetes batch/v1 Jobs, Traefik Ingress, cert-manager, and self-hosted GitHub Actions runner |
+MergeCheck is an enterprise-grade automated AI PR security and load-testing sandbox that demonstrates real-world DevOps and AI integration skills. Below are the key differentiators that make it a standout portfolio project:
+
+| differentiator | what it demonstrates |
+|----------------|----------------------|
+| **Beyond LLM Wrappers** | Instead of superficial LLM integrations, MergeCheck executes PR code in isolated Kubernetes Jobs with real runtime behavior, providing measurable evidence for AI review |
+| **Ephemeral Sandbox Architecture** | Each PR spins up a short-lived, isolated Kubernetes Job with strict resource limits (`cap_drop: ALL`, non-root UID 1000, CPU/memory cgroups, 60-second timeout) — demonstrating production-grade container security and orchestration |
+| **Full-Stack Observability** | Collects p95/p99 latency, request throughput, peak memory usage, and security findings — showing complete monitoring and metrics skills |
+| **AI-Enhanced Review Workflow** | Integrates Google Gemini AI with structured JSON output (APPROVE/BLOCK verdicts with line-level bug explanations) — combining Go systems programming with AI prompt engineering |
+| **Production-Ready Deployment** | Deployable on k3s with Traefik Ingress, cert-manager, Harbor registry, and GitHub Actions runner — covering the full DevOps stack recruiters look for |
+| **Recruiter-Friendly Dashboard** | Web dashboard at `http://localhost:8080` allows anyone to paste a GitHub PR link and watch the full pipeline execute step by step — making it easy for recruiters to understand the value |
+| **Conventional Commits & CI/CD** | Enforces commit message standards with commitlint, auto-generates changelogs, and builds/releases binaries and Docker images — showing professional software engineering practices |
 
 ## 🏗️ How It Works
 
