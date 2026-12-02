@@ -1,4 +1,17 @@
-# MergeCheck
+<p align="center">
+  <img src="assets/logo.svg" alt="MergeCheck logo" width="72" height="72" />
+</p>
+
+<h1 align="center">MergeCheck</h1>
+
+<p align="center">
+  <strong>Ship pull requests with proof.</strong><br/>
+  Automated sandbox testing, static security scanning, and Gemini AI code review—catching regressions before they ever reach <code>main</code>.
+</p>
+
+<p align="center">
+  <a href="https://mergecheck.amr.csproject.org/">Live Dashboard</a> · <a href="https://amr.csproject.org/">Portfolio</a>
+</p>
 
 MergeCheck reviews GitHub pull requests before they merge. For each PR it runs the project's tests in an isolated sandbox, scans the diff with gitleaks, Semgrep and built-in rules, asks Gemini for a code review, and posts the result back as a PR comment and commit status. A dashboard shows live runs, history and per-repository trends, scoped to the organizations each user belongs to.
 
