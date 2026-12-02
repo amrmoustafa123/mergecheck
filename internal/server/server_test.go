@@ -289,3 +289,13 @@ func TestMetricsAndHealth(t *testing.T) {
 		t.Errorf("healthz: %d", c)
 	}
 }
+
+func TestHealthJSON(t *testing.T) {
+	h := New(config.Config{Backend: "docker", Workers: 2, AuthMode: "none"}, store.NewMemory(), nil, metrics.NewRegistry())
+	req := httptest.NewRequest(http.MethodGet, "/healthz/json", nil)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("expected 200, got %d", rec.Code)
+	}
+}
