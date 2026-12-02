@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mergecheck
+---
+# Untrusted PR code runs here. Pod Security "restricted" is enforced, so a Job that
+# asks for root, privileged mode, host paths or extra capabilities is rejected by the API server.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: mergecheck-sandbox
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/enforce-version: latest

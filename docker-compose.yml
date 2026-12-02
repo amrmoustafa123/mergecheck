@@ -1,0 +1,36 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: always
+    environment:
+      POSTGRES_USER: mergecheck
+      POSTGRES_PASSWORD: mergecheck
+      POSTGRES_DB: mergecheck
+    volumes: ["pgdata:/var/lib/postgresql/data"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mergecheck"]
+      interval: 5s
+      retries: 10
+
+  mergecheck:
+    build: .
+    container_name: mergecheck
+    ports: ["127.0.0.1:8081:8080"]
+    env_file: .env
+    environment:
+      DATABASE_URL: postgres://mergecheck:mergecheck@postgres:5432/mergecheck?sslmode=disable
+      DATA_DIR: /data
+      PUBLIC_URL: https://mergecheck.amr.csproject.org
+    depends_on:
+      postgres: { condition: service_healthy }
+    # The Docker backend starts sandboxes through the host's Docker socket, which is
+    # root-equivalent on the host and needs this container to run as root. Use the
+    # Kubernetes backend (deploy/k8s) for anything beyond a throwaway machine.
+    user: "0"
+    volumes:
+      - ./data:/data
+      - /var/run/docker.sock:/var/run/docker.sock
+    restart: always
+
+volumes:
+  pgdata:

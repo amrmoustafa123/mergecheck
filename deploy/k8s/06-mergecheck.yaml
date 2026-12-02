@@ -1,0 +1,86 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: mergecheck-config
+  namespace: mergecheck
+data:
+  PUBLIC_URL: https://mergecheck.example.com
+  AUTH_MODE: github
+  ADMIN_LOGINS: your-github-login
+  SANDBOX: kubernetes
+  K8S_NAMESPACE: mergecheck-sandbox
+  K8S_RUNTIME_CLASS: gvisor
+  LOG_FORMAT: json
+  WORKERS: "3"
+  SCANNERS: builtin,gitleaks,semgrep
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mergecheck
+  namespace: mergecheck
+spec:
+  replicas: 2   # safe: workers claim reviews from Postgres with row locks
+  selector:
+    matchLabels: { app: mergecheck }
+  template:
+    metadata:
+      labels: { app: mergecheck }
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: /metrics
+    spec:
+      serviceAccountName: mergecheck
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile: { type: RuntimeDefault }
+      containers:
+        - name: mergecheck
+          image: ghcr.io/YOUR_ORG/mergecheck:latest
+          ports: [{ containerPort: 8080 }]
+          envFrom:
+            - configMapRef: { name: mergecheck-config }
+            - secretRef: { name: mergecheck-secrets }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: { drop: [ALL] }
+          readinessProbe: { httpGet: { path: /readyz, port: 8080 }, periodSeconds: 10 }
+          livenessProbe: { httpGet: { path: /healthz, port: 8080 }, periodSeconds: 20 }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { cpu: "1", memory: 512Mi }
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+      volumes:
+        - { name: tmp, emptyDir: {} }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: mergecheck
+  namespace: mergecheck
+spec:
+  selector: { app: mergecheck }
+  ports: [{ port: 80, targetPort: 8080 }]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: mergecheck
+  namespace: mergecheck
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-prod
+spec:
+  tls:
+    - hosts: [mergecheck.example.com]
+      secretName: mergecheck-tls
+  rules:
+    - host: mergecheck.example.com
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend: { service: { name: mergecheck, port: { number: 80 } } }

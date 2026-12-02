@@ -1,0 +1,43 @@
+# Deny everything by default. Pods carrying mergecheck.dev/phase=test (the test run)
+# match no allow rule and therefore have no network at all, not even DNS.
+# NetworkPolicy needs a CNI that enforces it (Calico, Cilium, ...).
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-all
+  namespace: mergecheck-sandbox
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+---
+# phase=setup pods (git clone, dependency install, Semgrep rule download) may reach the
+# public internet on 80/443 and cluster DNS, but never private ranges, the node
+# metadata service (169.254.169.254) or other pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: setup-phase-internet-only
+  namespace: mergecheck-sandbox
+spec:
+  podSelector:
+    matchLabels:
+      mergecheck.dev/phase: setup
+  policyTypes: [Egress]
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 169.254.0.0/16, 100.64.0.0/10]
+      ports:
+        - { protocol: TCP, port: 443 }
+        - { protocol: TCP, port: 80 }
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              k8s-app: kube-dns
+      ports:
+        - { protocol: UDP, port: 53 }
+        - { protocol: TCP, port: 53 }

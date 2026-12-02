@@ -1,0 +1,31 @@
+groups:
+  - name: mergecheck
+    rules:
+      - alert: MergeCheckQueueBacklog
+        expr: mergecheck_queue_depth > 10
+        for: 10m
+        labels: { severity: warning }
+        annotations: { summary: "{{ $value }} reviews have been waiting for over 10 minutes; add workers or check the sandbox" }
+      - alert: MergeCheckReviewsFailing
+        expr: sum(rate(mergecheck_reviews_total{outcome="ERROR"}[30m])) / clamp_min(sum(rate(mergecheck_reviews_total[30m])), 1e-9) > 0.2
+        for: 15m
+        labels: { severity: critical }
+        annotations: { summary: "More than 20% of reviews are ending in errors" }
+      - alert: MergeCheckSlowReviews
+        expr: histogram_quantile(0.95, sum by (le) (rate(mergecheck_review_duration_seconds_bucket[1h]))) > 300
+        for: 30m
+        labels: { severity: warning }
+        annotations: { summary: "p95 review time is above 5 minutes" }
+      - alert: MergeCheckRetriesHigh
+        expr: increase(mergecheck_review_retries_total[1h]) > 20
+        labels: { severity: warning }
+        annotations: { summary: "Many reviews are being retried; GitHub or the network may be degraded" }
+      - alert: MergeCheckWebhookSignatureFailures
+        expr: increase(mergecheck_webhooks_total{result="bad_signature"}[15m]) > 5
+        labels: { severity: warning }
+        annotations: { summary: "Repeated webhook signature failures: a wrong secret or someone probing the endpoint" }
+      - alert: MergeCheckDown
+        expr: up{job="mergecheck"} == 0
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: "MergeCheck is not responding to scrapes" }

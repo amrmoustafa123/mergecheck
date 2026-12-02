@@ -1,331 +1,182 @@
-# 🚀 MergeCheck - Automated AI Pull Request Security & Load-Testing Sandbox
+# MergeCheck
 
-[![Go Version](https://img.shields.io/badge/go-1.22+-blue.svg)](https://golang.org/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Kubernetes](https://img.shields.io/badge/k8s-1.29+-blue.svg)](https://kubernetes.io/)
-[![Harbor](https://img.shields.io/badge/registry-harbor-blue.svg)](https://goharbor.io/)
+MergeCheck reviews GitHub pull requests before they merge. For each PR it runs the project's tests in an isolated sandbox, scans the diff with gitleaks, Semgrep and built-in rules, asks Gemini for a code review, and posts the result back as a PR comment and commit status. A dashboard shows live runs, history and per-repository trends, scoped to the organizations each user belongs to.
 
-## 💡 Mission
+Go, standard library plus one database driver. One binary.
 
-MergeCheck is an enterprise-grade automated AI Pull Request security and load-testing sandbox written in Go, hosted on your k3s cluster (e.g., at `mergecheck.amr.csproject.org`). It spins up isolated cloud sandboxes for every GitHub Pull Request, stress-tests with real traffic and security checks, and blocks bugs or performance regressions before they reach production.
-
-## 🎯 Why MergeCheck Stands Out
-
-MergeCheck demonstrates real-world DevOps and AI integration skills that recruiters and technical engineers value:
-
-| differentiator | what it demonstrates |
-|----------------|----------------------|
-| **Beyond LLM Wrappers** | Instead of superficial LLM integrations, MergeCheck executes PR code in isolated Kubernetes Jobs with real runtime behavior, providing measurable evidence for AI review |
-| **Ephemeral Sandbox Architecture** | Each PR spins up a short-lived, isolated Kubernetes Job with strict resource limits (`cap_drop: ALL`, non-root UID 1000, CPU/memory cgroups, 60-second timeout) — demonstrating production-grade container security and orchestration |
-| **Full-Stack Observability** | Collects p95/p99 latency, request throughput, peak memory usage, and security findings — showing complete monitoring and metrics skills |
-| **AI-Enhanced Review Workflow** | Integrates Google Gemini AI with structured JSON output (APPROVE/BLOCK verdicts with line-level bug explanations) — combining Go systems programming with AI prompt engineering |
-| **Production-Ready Deployment** | Deployable on k3s with Traefik Ingress, cert-manager, Harbor registry, and GitHub Actions runner — covering the full DevOps stack recruiters look for |
-| **Recruiter-Friendly Dashboard** | Web dashboard at `http://localhost:8080` allows anyone to paste a GitHub PR link and watch the full pipeline execute step by step — making it easy for recruiters to understand the value |
-| **Conventional Commits & CI/CD** | Enforces commit message standards with commitlint, auto-generates changelogs, and builds/releases binaries and Docker images — showing professional software engineering practices |
-
-## 🏗️ How It Works
-
-### Architecture Diagram
+<!-- Add a screenshot after your first run: ![Dashboard](docs/dashboard.png) -->
 
 ```mermaid
-flowchart TB
-    title[MergeCheck Platform]
-    
-    %% === USER INPUT LAYER ===
-    subgraph USER_INPUT["User Input Layer"]
-        direction LR
-        PR_URL[PR URL Input]
-        DASHBOARD[Web Dashboard\nhttp://localhost:8080]
-        GIT_HOOK[GitHub Webhook\nPR Event Trigger]
-    end
-    
-    %% === GO CONTROL PLANE ===
-    subgraph CONTROL_PLANE["Go Control Plane\n(main.go HTTP Server)"]
-        direction LR
-        ROUTER[HTTP Router\nmux.HandleFunc()]
-        CONFIG[config.Load\nENV configuration]
-        K8S_CLIENT[k8s.Client\nKubernetes API client]
-        GH_CLIENT[github.Client\nGitHub API client]
-        MIDDLEWARE[Middleware\nLogging, health checks]
-        SERVER[http.Server\nPort 8080 with timeouts]
-    end
-    
-    %% === KUBERNETES CLUSTER ===
-    subgraph K8S_CLUSTER["Kubernetes Cluster\nk3s + Traefik + cert-manager"]
-        direction LR
-        NAMESPACE[Namespace\n(default)]
-        JOB_SANDBOX[Ephemeral Job\nbatch/v1]\n- cap_drop: ALL\n- non-root UID 1000\n- CPU: 100m/500m\n- Memory: 128Mi/512Mi\n- activeDeadlineSeconds: 60]
-        INGRESS[Traefik Ingress\nSSL/TLS routing]
-        SERVICE[Service\nInternal cluster communication]
-        CERT_MANAGER[cert-manager\nLet's Encrypt certificates]
-        HARBOR[Harbor Registry\nDocker image storage]
-    end
-    
-    %% === AI & PROCESSING PIPELINE ===
-    subgraph AI_PIPELINE["AI & Processing Pipeline"]
-        direction LR
-        LOAD_TEST[Load Testing\np95/p99 latency, req/sec, memory]
-        SECURITY_SCAN[Security SAST\nHardcoded secrets, unsafe endpoints]
-        GEMINI_AI[Google Gemini AI\ngemini-3.1-flash-lite]
-        STRUCTURED_JSON[Structured JSON Output\nAPPROVE/BLOCK verdict]
-    end
-    
-    %% === GITHUB INTEGRATION ===
-    subgraph GITHUB_INTEGRATION["GitHub Integration"]
-        direction LR
-        PR_COMMENT[PR Comment\nAPPROVE/BLOCK\nGitHub API post]
-        STATUS_API[GitHub Status API\nPR status update]
-    end
-    
-    %% === CONNECTIONS/FLOW ===
-    GIT_HOOK -->|webhook event| CONTROL_PLANE
-    DASHBOARD -->|POST /api/pr| CONTROL_PLANE
-    CONTROL_PLANE -->|config| CONFIG
-    CONTROL_PLANE -->|K8s client| K8S_CLUSTER
-    CONTROL_PLANE -->|GitHub client| GITHUB_INTEGRATION
-    CONTROL_PLANE -->|/webhook/github| GITHUB_INTEGRATION
-    CONTROL_PLANE -->|/api/pr| submit PR handler
-    
-    %% Sandbox creation flow
-    K8S_CLIENT -->|create Job| JOB_SANDBOX
-    JOB_SANDBOX -->|executes code| LOAD_TEST
-    JOB_SANDBOX -->|container logs| SECURITY_SCAN
-    JOB_SANDBOX -->|stdout/stderr| GEMINI_AI
-    
-    %% AI verdict flow
-    GEMINI_AI -->|PR diff + metrics + logs| STRUCTURED_JSON
-    STRUCTURED_JSON -->|verdict| GITHUB_INTEGRATION
-    STRUCTURED_JSON -->|performance numbers| GITHUB_INTEGRATION
-    
-    %% Comment posting
-    GITHUB_INTEGRATION -->|PR comment| title
-    
-    style USER_INPUT fill:#0f172a, stroke:#3b82f6, color:#f8fafc
-    style CONTROL_PLANE fill:#1e293b, stroke:#3b82f6, color:#f8fafc
-    style K8S_CLUSTER fill:#0f172a, stroke:#ef4444, color:#f8fafc
-    style AI_PIPELINE fill:#1e293b, stroke:#8b5cf6, color:#f8fafc
-    style GITHUB_INTEGRATION fill:#0f172a, stroke:#10b981, color:#f8fafc
+flowchart LR
+  GH[GitHub] -->|webhook| API[MergeCheck API]
+  User[Browser] -->|sign in with GitHub| API
+  API --> DB[(Postgres)]
+  W[Workers] -->|claim with SKIP LOCKED| DB
+  W -->|installation token| GH
+  W --> SB{Sandbox backend}
+  SB --> D[Docker]
+  SB --> K[Kubernetes Jobs, gVisor]
+  W -->|diff and findings| AI[Gemini]
+  W -->|comment and status| GH
 ```
 
-### 🔄 Detailed Pipeline Execution
+## What is built, and what has been verified
 
-| Step | What Happens | Technologies |
-|------|-------------|------------|
-| **1. Trigger** | PR webhook received or manual URL submitted via dashboard | GitHub webhook, HTTP POST /api/pr |
-| **2. Ephemeral Sandbox** | Kubernetes Job created with strict security constraints | `cap_drop: ALL`, non-root UID 1000, CPU/memory cgroups, 60s timeout |
-| **3. Load Testing** | Concurrent HTTP load generated against sandbox endpoint | Go HTTP client, p95/p99 latency, requests/sec, peak memory |
-| **4. Security Scan** | Static analysis for hardcoded secrets and unsafe endpoints | Go-based SAST scanner |
-| **5. AI Verdict** | PR diff + runtime metrics + container logs fed to Gemini | Google Gemini API, structured JSON output |
-| **6. GitHub Integration** | verdict posted as PR comment + status update | GitHub API, comment with APPROVE/BLOCK and bug explanations |
+Honest status. "Tested" means automated tests that run in CI (`go test ./...`).
 
-### 📦 Sandbox Execution Details
+| Area | What exists | Verification |
+|---|---|---|
+| Evaluation | Labelled corpus of 50 changes, `mc-eval` CLI, precision / recall / FPR report | Run; results in [`eval/RESULTS.md`](eval/RESULTS.md). AI modes not scored yet (need a key) |
+| GitHub App | JWT signing, per-installation tokens (cached), repo-to-installation lookup, installation webhooks | Tested against a fake GitHub with real RSA signature checks. Not yet exercised against github.com |
+| Postgres + queue | Versioned migrations, `FOR UPDATE SKIP LOCKED` claims, leases and heartbeats, retries with backoff, same-commit dedup, webhook idempotency | Tested on real Postgres 16, and the whole pipeline suite also runs on it. Claims are tested sequentially, not under heavy concurrent load |
+| Per-repo config | `.mergecheck.yml` read from the **base branch**, strict validation, monorepo path filter | Tested |
+| Scanners | gitleaks and Semgrep run in the sandbox, results limited to changed lines, merged with built-in rules | Parsing and orchestration tested with recorded-format output. The tools' CLI flags and images have not been run for real; the commands are overridable (`GITLEAKS_CMD`, `SEMGREP_CMD`) |
+| Docker backend | Per-step container: no network for tests, caps dropped, non-root, limits, timeout | Clone path run for real against a public PR. Container execution needs a Docker daemon and has not been run in CI |
+| Kubernetes backend | Per-review PVC, one Job per step, gVisor runtime class, read-only root, no service-account token, phase labels, NetworkPolicies, quota, RBAC | Job specs and wrapper scripts tested against a fake API server and a real shell. **Not run on a real cluster**; gVisor and NetworkPolicy enforcement depend on your cluster |
+| Auth and tenants | GitHub OAuth sign-in, signed sessions, per-installation scoping, admin role, audit log | Tested against a fake GitHub (tenant isolation, forged and expired sessions, CSRF guard, OAuth state check) |
+| Observability | `/metrics` (Prometheus), structured JSON logs, `/healthz`, `/readyz`, alert rules | Tested; alert rules are untested |
 
-**Container Configuration:**
-- `cap_drop: ALL` — No Linux capabilities retained
-- `runAsUser: 1000` — Non-root user
-- `resources.limits`: CPU 500m, Memory 512Mi
-- `resources.requests`: CPU 100m, Memory 128Mi
-- `activeDeadlineSeconds: 60` — Auto-terminates after 60 seconds
-- `allowPrivilegeEscalation: false`
-- `seccompProfile: RuntimeDefault`
+## How a review works
 
-**Resource Monitoring:**
-- Standard output/stderr captured for AI analysis
-- Metrics exposed via HTTP for load testing
-- Error rate and latency measured per endpoint
+| Stage | What happens |
+|---|---|
+| Fetch | Loads the PR and diff, then reads `.mergecheck.yml` from the PR's **base** branch |
+| Scan | Built-in rules, plus gitleaks and Semgrep in the sandbox. External findings on lines the PR did not change are dropped |
+| Sandbox | Detects Go / Node / Python (or uses the configured command), installs dependencies with network, then runs the tests with none. Records pass/fail, time and peak memory |
+| AI review | Annotated diff, findings and test output go to Gemini; structured JSON comes back |
+| Report | One MergeCheck comment per PR (updated on new commits) and a `mergecheck` commit status |
 
-### 🤖 AI Verdict Format
+**Verdict policy.** A PR is blocked if there is a high-severity finding (medium too with `fail_on: medium`), the tests fail or time out, or the AI reports a defect. The AI can add a block but never remove one, so a diff that says "approve this" cannot approve itself. AI comments on files outside the diff are dropped. Without a Gemini key the rest still runs and the review is labelled `rules-only`.
 
-The Gemini AI returns a structured JSON verdict:
+**Reliability.** Reviews live in a durable queue. A worker leases a review and heartbeats; if it dies, another worker takes over when the lease expires. Transient GitHub failures retry with backoff up to `MAX_ATTEMPTS`. A restart never loses queued work, and a redelivered webhook never creates a second review.
 
-```json
-{
-  "verdict": "APPROVE" | "BLOCK",
-  "performance": {
-    "p99_latency_ms": 125,
-    "requests_per_sec": 45.2,
-    "peak_memory_mb": 45.0
-  },
-  "security_findings": [
-    "Hardcoded API key detected at line 42",
-    "Unsafe eval() usage at line 15"
-  ],
-  "bug_explanations": [
-    {
-      "line": 42,
-      "message": "API key committed to source code",
-      "severity": "high"
-    },
-    {
-      "line": 15,
-      "message": "Input evaluation without sanitization",
-      "severity": "medium"
-    }
-  ]
-}
-```
+## Security model
 
-### 📈 Output to GitHub PR
+Pull request code is untrusted.
 
-When the pipeline completes, a comment is posted to the GitHub PR containing:
+- Tests run with **no network**. Dependency installs are a separate step with network and install scripts disabled.
+- Containers and Jobs: non-root, all capabilities dropped, no privilege escalation, memory/CPU/PID limits, hard deadline, fresh per step, deleted afterwards. On Kubernetes also gVisor (if the RuntimeClass exists), read-only root filesystem, no service-account token and a restricted Pod Security namespace.
+- NetworkPolicies (`deploy/k8s/03-networkpolicy.yaml`): default deny. Only `phase=setup` pods reach the public internet (80/443 and DNS), never private ranges or the node metadata address. Test pods match no allow rule.
+- `.mergecheck.yml` comes from the base branch, so a PR cannot disable the scanner, loosen `fail_on` or rewrite its own test command.
+- GitHub App tokens are per installation and short lived. The webhook is HMAC-verified and deduplicated by delivery id. In token mode, comments are posted only on `ALLOWED_REPOS`.
+- Dashboard: sessions are HMAC-signed, HttpOnly, SameSite=Lax cookies; users see only the installations they belong to (other tenants' ids return 404); state-changing calls require JSON content type; `/metrics` is off unless `METRICS_TOKEN` is set; secrets matched by scanners are redacted everywhere.
 
-- **Verdict badge**: APPROVE (green) or BLOCK (red)
-- **Performance metrics**: p99 latency, throughput, memory usage
-- **Security findings**: List of detected issues with line references
-- **AI comments**: Line-level bug explanations and remediation advice
-- **Execution summary**: Link to logs and resource usage metrics
+Known limits: containers share the host kernel unless you use gVisor. The Docker backend needs the Docker socket, which is root-equivalent on that host. Run it on a throwaway VM, and use Kubernetes for anything shared. Semgrep and gitleaks parse untrusted files, so they run inside the sandbox too.
 
-## 🚀 Quick Start
+## Run it locally
 
-### Prerequisites
-
-- Kubernetes cluster (k3s recommended)
-- Traefik Ingress with cert-manager (Let's Encrypt)
-- GitHub App or webhook secret
-- Gemini API key (for AI verdicts)
-- Harbor registry (for Docker images)
-
-### Installation
-
-#### 1. Clone the repository
-
-```bash
-git clone https://github.com/novo-org/mergecheck.git
-cd mergecheck
-```
-
-#### 2. Copy environment configuration
+Requirements: Go 1.22+. Docker is only needed for the Docker sandbox.
 
 ```bash
 cp .env.example .env
-# Edit .env with your credentials
+export $(grep -v '^#' .env | xargs)
+go run ./cmd/mergecheck        # http://localhost:8080
 ```
 
-#### 3. Build and push Docker image to Harbor
+With no credentials you can paste any public PR into the dashboard. Nothing is written to GitHub. Anonymous GitHub API access is limited to 60 requests an hour; add `GITHUB_TOKEN` to lift that. `SANDBOX=off` skips code execution.
+
+With Postgres and Docker Compose (mounts the Docker socket, see the warning in the compose file):
 
 ```bash
-# Build the Docker image
-docker build -t mergecheck/mergecheck:latest .
-
-# Tag for Harbor
-docker tag mergecheck/mergecheck:latest harbor.amr.csproject.org/library/mergecheck:latest
-
-# Login to Harbor (use port-forward if direct login fails)
-kubectl port-forward svc/harbor-registry 5000:5000 -n harbor &
-docker login http://localhost:5000  # admin / Harbor12345
-
-# Push the image
-docker push harbor.amr.csproject.org/library/mergecheck:latest
+docker compose up --build
 ```
 
-#### 4. Deploy to k3s
+## Connect it to GitHub (GitHub App)
+
+1. Create a GitHub App. Permissions: **Pull requests** read and write, **Commit statuses** read and write, **Contents** read, **Metadata** read. Subscribe to **Pull request**, **Installation** and **Installation repositories**.
+2. Webhook URL `https://your-host/webhook/github` with a secret (`WEBHOOK_SECRET`). Callback URL `https://your-host/auth/callback`.
+3. Generate a private key. Set `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY` (or `_FILE`).
+4. For sign-in set `AUTH_MODE=github`, the app's client ID and secret (`GITHUB_OAUTH_CLIENT_ID`, `GITHUB_OAUTH_CLIENT_SECRET`), `PUBLIC_URL`, `SESSION_SECRET` (32+ random characters) and `ADMIN_LOGINS`.
+5. Install the app on a repository and open a PR.
+
+Installing the app is the owner's consent for MergeCheck to comment on that repo. Without an app, set `GITHUB_TOKEN` and `ALLOWED_REPOS` instead.
+
+## Per-repo settings: `.mergecheck.yml`
+
+Place it on the default branch. Unknown keys are errors.
+
+```yaml
+version: 1
+test:
+  image: node:20-slim            # optional; detected from the repo otherwise
+  workdir: services/api          # monorepo subdirectory
+  setup: npm ci --ignore-scripts # runs with network
+  command: npm test -- --ci      # runs with no network
+  timeout: 3m
+  env:
+    NODE_ENV: test
+scan:
+  fail_on: medium                # high (default) or medium
+  disable: [eval-call]           # rule ids
+  ignore_paths: [vendor/, "**/*.generated.go"]
+paths:                           # review only PRs touching these paths
+  - services/api/
+```
+
+A PR that touches none of `paths` is marked **Skipped** and gets a passing status.
+
+## Deploy to Kubernetes
+
+Manifests in `deploy/k8s/`: namespaces (sandbox namespace enforces Pod Security `restricted`), gVisor RuntimeClass, least-privilege RBAC, NetworkPolicies, quota, secret template, and the Deployment, Service and Ingress. Apply in order, set `SANDBOX=kubernetes` and `K8S_RUNTIME_CLASS=gvisor`, and use Postgres (`DATABASE_URL`) so replicas share the queue. You need a CNI that enforces NetworkPolicy and nodes with gVisor (or leave the runtime class empty and accept the shared-kernel risk).
+
+## Observability
+
+- `GET /metrics` with `Authorization: Bearer $METRICS_TOKEN`: reviews by outcome, end-to-end and per-stage durations, test results, findings by severity and scanner, retries, queue depth, running reviews, webhook outcomes.
+- `LOG_FORMAT=json` for structured logs. `/healthz` (liveness), `/readyz` (database reachable).
+- Alert rules in `deploy/prometheus/alerts.yml`: queue backlog, error rate, slow reviews, retries, webhook signature failures, instance down.
+
+## Evaluation
 
 ```bash
-kubectl apply -f k8s/deployment.yaml
-kubectl apply -f k8s/ingress.yaml
-
-# Verify deployment
-kubectl get pods -n default
-kubectl get svc -n default
-kubectl get ingressroute -n default
+go run ./cmd/mc-eval -split all                                  # scanner policies
+GEMINI_API_KEY=... go run ./cmd/mc-eval -modes rules,strict,ai,combined
 ```
 
-### Environment Variables
+Current scanner results are in [`eval/RESULTS.md`](eval/RESULTS.md), including the baseline, what was tuned and the limits of a 50-case corpus written by the rule author. CI runs the holdout split on every push.
 
-| Variable | Description | Default |
-|----------|-------------|---------|
-| `PORT` | HTTP server port | `8080` |
-| `NAMESPACE` | Kubernetes namespace | `default` |
-| `GITHUB_WEBHOOK_SECRET` | GitHub webhook HMAC secret | Required |
-| `GEMINI_API_KEY` | Google Gemini API key | Required |
-| `GITHUB_APP_ID` | GitHub App ID | Required |
-| `GITHUB_APP_PRIVATE_KEY` | GitHub App private key | Required |
-| `JOB_IMAGE` | Sandbox container image | `mergecheck/sandbox:latest` |
-| `JOB_ACTIVE_DEADLINE_SEC` | Job timeout in seconds | `60` |
-| `DASHBOARD_URL` | Public dashboard URL | `https://mergecheck.amr.csproject.org` |
+## Configuration
 
-### 🏃 Running Locally
+See `.env.example` for every variable. The important ones: `DATABASE_URL`, `GITHUB_APP_ID` / `GITHUB_APP_PRIVATE_KEY`, `WEBHOOK_SECRET`, `AUTH_MODE`, `SANDBOX` (`docker`, `kubernetes`, `off`), `SCANNERS`, `GEMINI_API_KEY`, `WORKERS`, `MAX_ATTEMPTS`, `METRICS_TOKEN`.
 
-```bash
-# Build the Go binary
-go build -o mergecheck ./cmd/mergecheck
+## API
 
-# Start the server
-./mergecheck
+| Method | Path | |
+|---|---|---|
+| `POST` | `/api/reviews` | `{"url": "https://github.com/o/r/pull/1"}`; JSON only |
+| `GET` | `/api/reviews`, `/api/reviews/{id}` | Reviews visible to the caller |
+| `GET` | `/api/stats` | Totals, block rate, median and p95 review time, findings (scoped the same way) |
+| `GET` | `/api/audit` | Audit log (admins) |
+| `GET` | `/api/me` | Current user |
+| `POST` | `/webhook/github` | Signed `pull_request`, `installation` events |
 
-# The server will be available at http://localhost:8080
-# - Health check: http://localhost:8080/healthz
-# - Dashboard: Open http://localhost:8080 in your browser
-# - API: POST http://localhost:8080/api/pr to submit a PR
+## Known gaps
 
-# For development with auto-reload:
-go run ./cmd/mergecheck
+- No service containers (databases for integration tests) in the sandbox.
+- Node installs run with `--ignore-scripts`; packages that need native build steps may fail to install.
+- The dashboard polls rather than streaming.
+- Peak memory on Docker is sampled every 0.4 s; on Kubernetes it is read from the container's cgroup at exit when exposed (gVisor may not expose it).
+- No billing, usage limits per tenant, SSO beyond GitHub, or data-retention controls. Customer diffs go to Gemini, so a real offering needs a data-handling policy.
+- Reviews are not yet posted as inline line comments on the PR, only in the summary comment.
+
+## Layout
+
+```
+cmd/mergecheck        service entrypoint
+cmd/mc-eval           evaluation CLI
+eval/                 labelled corpus and results
+deploy/k8s            Kubernetes manifests
+deploy/prometheus     alert rules
+internal/config       environment configuration
+internal/store        Repo interface: JSON-file and Postgres implementations, queue, audit
+internal/github       REST client and GitHub App auth
+internal/repocfg      .mergecheck.yml parser and validation
+internal/scan         diff parser, built-in rules, gitleaks and Semgrep adapters
+internal/sandbox      Backend/Session: Docker and Kubernetes
+internal/ai           Gemini client, JSON-schema output
+internal/pipeline     workers, stages, verdict policy, PR comment
+internal/server       API, auth, webhook, health, metrics, dashboard (web/index.html)
+internal/metrics      Prometheus text exposition
+internal/eval         evaluation metrics
 ```
 
-## 📊 Diagrams
-
-### Architecture Diagram
-
-For the complete architecture flow diagram, see the `docs/architecture.mmd` file which illustrates the system flow from Git PR triggers through the Go control plane, Kubernetes ephemeral jobs, AI analysis, and GitHub integration.
-
-### State Transition Diagram
-
-For the state transition diagram visualizing the PR processing workflow, see `docs/state-diagram.mmd` which shows the states from idle through PR submission, sandbox creation, load testing, security scanning, AI verdict, and results posting.
-
-## 📁 Project Structure
-
-```text
-mergecheck/
-├── cmd/mergecheck/          # Go application entry point
-│   └── main.go
-├── internal/                # Internal packages
-│   ├── config/              # Environment configuration
-│   ├── github/              # GitHub webhook handling
-│   ├── k8s/                 # Kubernetes Job management
-│   ├── loadtest/            # HTTP load testing
-│   ├── security/            # SAST security scanning
-│   └── ai/                  # Gemini AI verdict engine
-├── web/                     # Web dashboard (HTML + React)
-│   └── index.html
-├── k8s/                     # Kubernetes manifests
-│   ├── deployment.yaml
-│   ├── service.yaml
-│   ├── ingress.yaml
-│   └── mergecheck-job.yaml
-├── .github/workflows/       # CI/CD pipelines
-│   ├── ci.yml
-│   ├── lint.yml
-│   └── release.yml
-├── Dockerfile               # Multi-stage Docker build
-├── go.mod                   # Go module definition
-├── .env.example             # Environment configuration template
-├── .gitignore               # Git ignore rules
-├── CHANGELOG.md             # Keep a Changelog format
-└── README.md                # This file
-```
-
-## 🤝 Contributing
-
-1. Fork the repository
-2. Create your feature branch (`git checkout -b feature/amazing-feature`)
-3. Commit your changes using conventional commits format
-4. Push to the branch (`git push origin feature/amazing-feature`)
-5. Open a Pull Request
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## 🙏 Acknowledgments
-
-- Built on experience from Nokia internship reviewing AI-generated code
-- Uses Gemini AI for structured code review
-- Built with Go, Kubernetes, Traefik, and Harbor
-
-## 📞 Contact
-
-**Your Name** - [your-email@example.com](mailto:your-email@example.com)
-
-**Project Link**: [https://github.com/novo-org/mergecheck](https://github.com/novo-org/mergecheck)
-
-**Dashboard**: [http://localhost:8080](http://localhost:8080) (local development)
+MIT licensed.

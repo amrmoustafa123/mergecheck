@@ -1,51 +1,7 @@
-# Binary
-mergecheck
-
-# Go binaries
-*.exe
-*.exe~
-*.dll
-*.so
-*.dylib
-
-# Go workspace
-/mergecheck
-/vendor/
-
-# Environment variables
+/bin/
+/data/
 .env
-*.pem
 
-# GitHub App private keys
+samples/
+/mergecheck
 
-# Docker
-docker-compose.override.yml
-.dockercfg
-.gitcredentials
-
-# k8s secrets and configs (don't commit actual secrets)
-k8s/mergecheck-secrets.yaml
-*.yaml.orig
-*.yaml.backup
-
-# Docker images
-docker-bak*
-
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-
-# Node modules (if applicable)
-node_modules/
-
-# Binary releases
-release/
-
-# Testing
-*.test
-
-# CI
-.github/workflows/.snyk

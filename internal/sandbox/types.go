@@ -1,0 +1,103 @@
+// Package sandbox runs untrusted pull-request code. A Backend (Docker or
+// Kubernetes) opens a Session holding a checkout of the PR; each Step runs
+// in a fresh locked-down container or Job against that checkout.
+package sandbox
+
+import (
+	"context"
+	"sort"
+	"time"
+)
+
+// Source identifies the PR head to check out.
+type Source struct {
+	Owner, Repo string
+	Number      int
+	Token       string // optional: installation token for private repos
+}
+
+// Step is one command run in an isolated container.
+type Step struct {
+	Name          string
+	Image         string
+	Script        string // run with `sh -c` from Workdir
+	Workdir       string // relative to the repo root
+	Env           map[string]string
+	Network       bool // dependency installs and rule downloads only; tests never get it
+	Persist       bool // keep filesystem changes (installed dependencies) for later steps
+	TrackMem      bool
+	CaptureStdout bool // return stdout separately (scanner JSON)
+	MemoryMB      int  // 0 = backend default
+	Timeout       time.Duration
+}
+
+type Result struct {
+	ExitCode  int
+	TimedOut  bool
+	Duration  time.Duration
+	PeakMemMB float64
+	Output    string // tail of the combined console output
+	Stdout    []byte // only when Step.CaptureStdout
+}
+
+type Session interface {
+	Exec(ctx context.Context, st Step) (Result, error)
+	Close()
+}
+
+type Backend interface {
+	Name() string
+	Ping(ctx context.Context) error
+	Open(ctx context.Context, src Source) (Session, error)
+}
+
+// baseEnv points every cache and home directory inside the checkout so
+// installed dependencies survive between steps even with a read-only root filesystem.
+func baseEnv(root string, extra map[string]string) []string {
+	env := map[string]string{
+		"HOME": root + "/.home", "CI": "true", "XDG_CACHE_HOME": root + "/.cache",
+		"GOMODCACHE": root + "/.cache/gomod", "GOCACHE": root + "/.cache/gobuild",
+		"npm_config_cache": root + "/.cache/npm", "PIP_CACHE_DIR": root + "/.cache/pip",
+		"PIP_DISABLE_PIP_VERSION_CHECK": "1",
+	}
+	for k, v := range extra {
+		env[k] = v
+	}
+	out := make([]string, 0, len(env))
+	for k, v := range env {
+		out = append(out, k+"="+v)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// tailBuffer keeps only the last max bytes written to it.
+type tailBuffer struct {
+	buf []byte
+	max int
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.buf = append(t.buf, p...)
+	if len(t.buf) > t.max {
+		t.buf = t.buf[len(t.buf)-t.max:]
+	}
+	return len(p), nil
+}
+
+// headBuffer keeps the first max bytes and silently drops the rest.
+type headBuffer struct {
+	buf []byte
+	max int
+}
+
+func (h *headBuffer) Write(p []byte) (int, error) {
+	if room := h.max - len(h.buf); room > 0 {
+		if len(p) > room {
+			h.buf = append(h.buf, p[:room]...)
+		} else {
+			h.buf = append(h.buf, p...)
+		}
+	}
+	return len(p), nil
+}

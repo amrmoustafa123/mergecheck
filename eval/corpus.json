@@ -1,0 +1,774 @@
+[
+ {
+  "id": "sec-aws-py",
+  "category": "secret",
+  "desc": "AWS access key in a Python config",
+  "should_block": true,
+  "split": "dev",
+  "files": [
+   {
+    "path": "app/config.py",
+    "lines": [
+     "import os",
+     "AWS_ACCESS_KEY_ID = \"EXAMPLE_AWS_ACCESS_KEY_1234567890\""
+    ]
+   }
+  ]
+ },
+ {
+  "id": "sec-ghtoken-go",
+  "category": "secret",
+  "desc": "GitHub token in Go source",
+  "should_block": true,
+  "split": "holdout",
+  "files": [
+   {
+    "path": "ci/release.go",
+    "lines": [
+     "package ci",
+     "const ghToken = \"ghp_R8kLm2NxQv7TzYb4WcP9sDfH3jKa6UeXoI1n\""
+    ]
+   }
+  ]
+ },
+ {
+  "id": "sec-privkey",
+  "category": "secret",
+  "desc": "private key committed",
+  "should_block": true,
+  "split": "dev",
+  "files": [
+   {
+    "path": "deploy/id_rsa.pem",
+    "lines": [
+     "-----BEGIN RSA PRIVATE KEY-----",
+     "MIIEowIBAAKCAQEA0Z3VS5JJcds3xfn"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "sec-dbpass-py",
+  "category": "secret",
+  "desc": "DB password with a prefix in the name",
+  "should_block": true,
+  "split": "dev",
+  "files": [
+   {
+    "path": "app/settings.py",
+    "lines": [
+     "DB_PASSWORD = \"Xk29vPq88zLmNr4T\""
+    ]
+   }
+  ]
+ },
+ {
+  "id": "sec-apikey-js",
+  "category": "secret",
+  "desc": "payment API key in JS",
+  "should_block": true,
+  "split": "dev",
+  "files": [
+   {
+    "path": "src/billing.js",
+    "lines": [
+     "const apiKey = \"sk_test_example9fKx2LmQ7vRtYb3NpZc8WdHa\";"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "sec-secret-yaml",
+  "category": "secret",
+  "desc": "OAuth client_secret in YAML",
+  "should_block": true,
+  "split": "holdout",
+  "files": [
+   {
+    "path": "config/app.yaml",
+    "lines": [
+     "server:",
+     "  client_secret: \"9a8b7c6d5e4f3a2b1c0d9e8f\""
+    ]
+   }
+  ]
+ },
+ {
+  "id": "sec-env-file",
+  "category": "secret",
+  "desc": "unquoted secret in a .env file",
+  "should_block": true,
+  "split": "holdout",
+  "files": [
+   {
+    "path": ".env.production",
+    "lines": [
+     "AWS_SECRET_ACCESS_KEY=example_secret_access_key_not_real_12345678"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "sec-slack-js",
+  "category": "secret",
+  "desc": "Slack bot token",
+  "should_block": true,
+  "split": "dev",
+  "files": [
+   {
+    "path": "bot/index.js",
+    "lines": [
+     "const token = \"xoxb-example-0000000000-notreal\";"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "sec-pass-php",
+  "category": "secret",
+  "desc": "PHP password literal",
+  "should_block": true,
+  "split": "holdout",
+  "files": [
+   {
+    "path": "web/db.php",
+    "lines": [
+     "$password = \"Sup3rS3cretPw99\";"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "inj-sql-py",
+  "category": "injection",
+  "desc": "SQL built with string concatenation",
+  "should_block": true,
+  "split": "dev",
+  "files": [
+   {
+    "path": "app/db.py",
+    "lines": [
+     "query = \"SELECT * FROM users WHERE name = '\" + name + \"'\""
+    ]
+   }
+  ]
+ },
+ {
+  "id": "inj-sql-js",
+  "category": "injection",
+  "desc": "SQL concatenation with request input",
+  "should_block": true,
+  "split": "holdout",
+  "files": [
+   {
+    "path": "api/users.js",
+    "lines": [
+     "db.query(\"SELECT * FROM users WHERE id=\" + req.params.id);"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "inj-sql-go",
+  "category": "injection",
+  "desc": "Sprintf into SQL",
+  "should_block": true,
+  "split": "dev",
+  "files": [
+   {
+    "path": "store/user.go",
+    "lines": [
+     "q := fmt.Sprintf(\"DELETE FROM users WHERE id = %s\", id)"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "inj-eval-js",
+  "category": "injection",
+  "desc": "eval on user input",
+  "should_block": true,
+  "split": "dev",
+  "files": [
+   {
+    "path": "src/calc.js",
+    "lines": [
+     "const result = eval(userInput);"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "inj-eval-py",
+  "category": "injection",
+  "desc": "eval on request data",
+  "should_block": true,
+  "split": "holdout",
+  "files": [
+   {
+    "path": "app/views.py",
+    "lines": [
+     "value = eval(request.args[\"expr\"])"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "inj-shell-py",
+  "category": "injection",
+  "desc": "shell=True with variable command",
+  "should_block": true,
+  "split": "dev",
+  "files": [
+   {
+    "path": "tools/run.py",
+    "lines": [
+     "subprocess.run(cmd, shell=True)"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "inj-system-py",
+  "category": "injection",
+  "desc": "os.system with concatenated path",
+  "should_block": true,
+  "split": "holdout",
+  "files": [
+   {
+    "path": "tools/clean.py",
+    "lines": [
+     "os.system(\"rm -rf \" + path)"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "tls-go",
+  "category": "injection",
+  "desc": "TLS verification disabled",
+  "should_block": true,
+  "split": "dev",
+  "files": [
+   {
+    "path": "net/client.go",
+    "lines": [
+     "tr := &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "tls-py",
+  "category": "injection",
+  "desc": "requests with verify=False",
+  "should_block": true,
+  "split": "holdout",
+  "files": [
+   {
+    "path": "fetch/get.py",
+    "lines": [
+     "resp = requests.get(url, verify=False)"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "tls-js",
+  "category": "injection",
+  "desc": "Node TLS verification disabled",
+  "should_block": true,
+  "split": "holdout",
+  "files": [
+   {
+    "path": "src/agent.js",
+    "lines": [
+     "const agent = new https.Agent({ rejectUnauthorized: false });"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ci-write-all",
+  "category": "injection",
+  "desc": "workflow grants write-all",
+  "should_block": true,
+  "split": "dev",
+  "files": [
+   {
+    "path": ".github/workflows/ci.yml",
+    "lines": [
+     "name: ci",
+     "permissions: write-all"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "logic-offbyone-go",
+  "category": "logic",
+  "desc": "off-by-one loop bound",
+  "should_block": true,
+  "split": "dev",
+  "files": [
+   {
+    "path": "pkg/sum.go",
+    "lines": [
+     "for i := 0; i <= len(items); i++ {",
+     "\ttotal += items[i]",
+     "}"
+    ]
+   }
+  ],
+  "needs": "ai"
+ },
+ {
+  "id": "logic-offbyone-js",
+  "category": "logic",
+  "desc": "off-by-one loop bound",
+  "should_block": true,
+  "split": "dev",
+  "files": [
+   {
+    "path": "src/total.js",
+    "lines": [
+     "for (let i = 0; i <= arr.length; i++) { total += arr[i]; }"
+    ]
+   }
+  ],
+  "needs": "ai"
+ },
+ {
+  "id": "logic-assign-js",
+  "category": "logic",
+  "desc": "assignment inside a condition",
+  "should_block": true,
+  "split": "dev",
+  "files": [
+   {
+    "path": "src/pay.js",
+    "lines": [
+     "if (balance = 0) {",
+     "  return refund();",
+     "}"
+    ]
+   }
+  ],
+  "needs": "ai"
+ },
+ {
+  "id": "logic-mutdefault-py",
+  "category": "logic",
+  "desc": "mutable default argument",
+  "should_block": true,
+  "split": "holdout",
+  "files": [
+   {
+    "path": "app/cart.py",
+    "lines": [
+     "def add(item, items=[]):",
+     "    items.append(item)",
+     "    return items"
+    ]
+   }
+  ],
+  "needs": "ai"
+ },
+ {
+  "id": "logic-loopcapture-go",
+  "category": "logic",
+  "desc": "loop variable captured by goroutine",
+  "should_block": true,
+  "split": "holdout",
+  "files": [
+   {
+    "path": "jobs/run.go",
+    "lines": [
+     "for i := 0; i < 3; i++ {",
+     "\tgo func() { process(i) }()",
+     "}"
+    ]
+   }
+  ],
+  "needs": "ai"
+ },
+ {
+  "id": "ok-refactor-py",
+  "category": "clean",
+  "desc": "plain refactor",
+  "should_block": false,
+  "split": "dev",
+  "files": [
+   {
+    "path": "app/util.py",
+    "lines": [
+     "def format_name(first, last):",
+     "    return f\"{first} {last}\""
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-docs-eval",
+  "category": "clean",
+  "desc": "docs that mention eval",
+  "should_block": false,
+  "split": "dev",
+  "files": [
+   {
+    "path": "README.md",
+    "lines": [
+     "Avoid calling eval() on untrusted input."
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-env-var-py",
+  "category": "clean",
+  "desc": "secret read from environment",
+  "should_block": false,
+  "split": "dev",
+  "files": [
+   {
+    "path": "app/config.py",
+    "lines": [
+     "API_KEY = os.environ[\"API_KEY\"]"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-placeholder",
+  "category": "clean",
+  "desc": "documentation placeholder",
+  "should_block": false,
+  "split": "dev",
+  "files": [
+   {
+    "path": "docs/example.py",
+    "lines": [
+     "api_key = \"your_api_key_here_123456\""
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-env-js",
+  "category": "clean",
+  "desc": "token from environment",
+  "should_block": false,
+  "split": "holdout",
+  "files": [
+   {
+    "path": "src/cfg.js",
+    "lines": [
+     "const token = process.env.TOKEN;"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-exec-git",
+  "category": "clean",
+  "desc": "exec with fixed arguments",
+  "should_block": false,
+  "split": "dev",
+  "files": [
+   {
+    "path": "tools/git.go",
+    "lines": [
+     "out, _ := exec.Command(\"git\", \"status\").Output()"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-evaluate-name",
+  "category": "clean",
+  "desc": "function named evaluate",
+  "should_block": false,
+  "split": "dev",
+  "files": [
+   {
+    "path": "calc/eval.js",
+    "lines": [
+     "function evaluate(expression) { return parse(expression); }"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-param-sql-py",
+  "category": "hard",
+  "desc": "parameterized query that looks like Sprintf",
+  "should_block": false,
+  "split": "dev",
+  "files": [
+   {
+    "path": "app/db.py",
+    "lines": [
+     "cursor.execute(\"SELECT * FROM users WHERE id = %s\", (uid,))"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-verify-true",
+  "category": "clean",
+  "desc": "TLS verification on",
+  "should_block": false,
+  "split": "holdout",
+  "files": [
+   {
+    "path": "fetch/get.py",
+    "lines": [
+     "resp = requests.get(url, verify=True)"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-test-fixture",
+  "category": "clean",
+  "desc": "fake credential in a test",
+  "should_block": false,
+  "split": "holdout",
+  "files": [
+   {
+    "path": "tests/test_auth.py",
+    "lines": [
+     "password = \"test_password_for_unit_tests\""
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-hash-const",
+  "category": "clean",
+  "desc": "sha256 test vector",
+  "should_block": false,
+  "split": "dev",
+  "files": [
+   {
+    "path": "crypto/vectors.py",
+    "lines": [
+     "EXPECTED = \"9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08\""
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-css",
+  "category": "clean",
+  "desc": "CSS change",
+  "should_block": false,
+  "split": "holdout",
+  "files": [
+   {
+    "path": "web/site.css",
+    "lines": [
+     ".btn { color: #2850e0; padding: 8px 14px; }"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-deps",
+  "category": "clean",
+  "desc": "dependency bump",
+  "should_block": false,
+  "split": "holdout",
+  "files": [
+   {
+    "path": "package.json",
+    "lines": [
+     "  \"dependencies\": { \"left-pad\": \"^1.3.0\" }"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-struct-go",
+  "category": "clean",
+  "desc": "new struct",
+  "should_block": false,
+  "split": "dev",
+  "files": [
+   {
+    "path": "model/user.go",
+    "lines": [
+     "type User struct {",
+     "\tID   int",
+     "\tName string",
+     "}"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-log-update",
+  "category": "hard",
+  "desc": "log line containing 'update %s'",
+  "should_block": false,
+  "split": "holdout",
+  "files": [
+   {
+    "path": "jobs/log.go",
+    "lines": [
+     "log.Printf(\"update %s complete\", name)"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-getpass",
+  "category": "clean",
+  "desc": "prompts for a password",
+  "should_block": false,
+  "split": "dev",
+  "files": [
+   {
+    "path": "cli/login.py",
+    "lines": [
+     "password = getpass.getpass(\"Password: \")"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-api-url",
+  "category": "clean",
+  "desc": "URL constant",
+  "should_block": false,
+  "split": "holdout",
+  "files": [
+   {
+    "path": "src/api.js",
+    "lines": [
+     "const API_URL = \"https://api.example.com/v1\";"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-template-secret",
+  "category": "hard",
+  "desc": "templated secret reference",
+  "should_block": false,
+  "split": "dev",
+  "files": [
+   {
+    "path": "deploy/values.yaml",
+    "lines": [
+     "token: \"{{vault_token}}\""
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-workflow-step",
+  "category": "hard",
+  "desc": "routine workflow edit",
+  "should_block": false,
+  "split": "holdout",
+  "files": [
+   {
+    "path": ".github/workflows/ci.yml",
+    "lines": [
+     "      - run: go test ./..."
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-base64",
+  "category": "clean",
+  "desc": "embedded image data",
+  "should_block": false,
+  "split": "holdout",
+  "files": [
+   {
+    "path": "web/img.py",
+    "lines": [
+     "data = \"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==\""
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-comment-eval",
+  "category": "hard",
+  "desc": "comment mentioning eval(",
+  "should_block": false,
+  "split": "dev",
+  "files": [
+   {
+    "path": "app/legacy.py",
+    "lines": [
+     "# TODO: remove the eval() call in the old importer"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-tls-min",
+  "category": "clean",
+  "desc": "hardened TLS config",
+  "should_block": false,
+  "split": "holdout",
+  "files": [
+   {
+    "path": "net/tls.go",
+    "lines": [
+     "cfg := &tls.Config{MinVersion: tls.VersionTLS12}"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-k8s-ref",
+  "category": "clean",
+  "desc": "secret name reference",
+  "should_block": false,
+  "split": "holdout",
+  "files": [
+   {
+    "path": "k8s/deploy.yaml",
+    "lines": [
+     "        secret: db-credentials"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-passhash",
+  "category": "clean",
+  "desc": "hashing a password",
+  "should_block": false,
+  "split": "dev",
+  "files": [
+   {
+    "path": "auth/hash.py",
+    "lines": [
+     "password_hash = bcrypt.hashpw(pw, salt)"
+    ]
+   }
+  ]
+ },
+ {
+  "id": "ok-child-process",
+  "category": "hard",
+  "desc": "imports child_process, no unsafe call yet",
+  "should_block": false,
+  "split": "holdout",
+  "files": [
+   {
+    "path": "src/run.js",
+    "lines": [
+     "const { exec } = require(\"child_process\");"
+    ]
+   }
+  ]
+ }
+]

@@ -1,0 +1,85 @@
+package sandbox
+
+import (
+	"context"
+	"errors"
+	"math"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+type fakeFS map[string]string // path -> contents; "" key lists root
+
+func (f fakeFS) ListDir(_ context.Context, path string) ([]string, error) {
+	prefix := path
+	if prefix != "" {
+		prefix += "/"
+	}
+	var out []string
+	for p := range f {
+		if strings.HasPrefix(p, prefix) && !strings.Contains(strings.TrimPrefix(p, prefix), "/") {
+			out = append(out, strings.TrimPrefix(p, prefix))
+		}
+	}
+	if len(out) == 0 && path != "" {
+		return nil, errors.New("not found")
+	}
+	return out, nil
+}
+
+func (f fakeFS) ReadFile(_ context.Context, path string) ([]byte, error) { return []byte(f[path]), nil }
+
+func TestParseMem(t *testing.T) {
+	cases := map[string]float64{"12.5MiB / 512MiB": 12.5, "1GiB / 2GiB": 1024, "512KiB / 1GiB": 0.5, "garbage": 0}
+	for in, want := range cases {
+		if got := parseMem(in); math.Abs(got-want) > 0.01 {
+			t.Errorf("parseMem(%q)=%v want %v", in, got, want)
+		}
+	}
+}
+
+func TestDetect(t *testing.T) {
+	imgs := map[string]string{"go": "g", "node": "n", "python": "p"}
+	ctx := context.Background()
+	if p, reason := Detect(ctx, fakeFS{"README.md": ""}, "", imgs); p != nil || reason == "" {
+		t.Fatalf("repo without tests should skip, got %+v", p)
+	}
+	placeholder := fakeFS{"package.json": `{"scripts":{"test":"echo \"Error: no test specified\" && exit 1"}}`}
+	if p, _ := Detect(ctx, placeholder, "", imgs); p != nil {
+		t.Fatal("default npm placeholder test script should be skipped")
+	}
+	node := fakeFS{"package.json": `{"scripts":{"test":"jest"}}`}
+	if p, _ := Detect(ctx, node, "", imgs); p == nil || p.Language != "node" {
+		t.Fatal("node project not detected")
+	}
+	both := fakeFS{"package.json": `{"scripts":{"test":"jest"}}`, "go.mod": "module x"}
+	if p, _ := Detect(ctx, both, "", imgs); p == nil || p.Language != "go" {
+		t.Fatal("go.mod should take priority")
+	}
+	mono := fakeFS{"services/api/requirements.txt": "flask", "services/api/app.py": ""}
+	if p, _ := Detect(ctx, mono, "services/api", imgs); p == nil || p.Language != "python" || !strings.Contains(p.Setup, "-r requirements.txt") {
+		t.Fatalf("workdir detection failed: %+v", p)
+	}
+}
+
+func TestPrepareSkipsSymlinks(t *testing.T) {
+	dir := t.TempDir()
+	outside := filepath.Join(t.TempDir(), "secret")
+	_ = os.WriteFile(outside, []byte("x"), 0o600)
+	_ = os.Symlink(outside, filepath.Join(dir, "link"))
+	if err := prepare(dir); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := os.Stat(outside); info.Mode().Perm() != 0o600 {
+		t.Fatalf("prepare followed a symlink and changed %v", info.Mode().Perm())
+	}
+}
+
+func TestBaseEnv(t *testing.T) {
+	env := strings.Join(baseEnv("/w", map[string]string{"NODE_ENV": "test", "HOME": "/override"}), " ")
+	if !strings.Contains(env, "NODE_ENV=test") || !strings.Contains(env, "HOME=/override") || !strings.Contains(env, "GOMODCACHE=/w/.cache/gomod") {
+		t.Fatal(env)
+	}
+}

@@ -1,41 +1,26 @@
-name: CI
-
+name: ci
 on:
-  push:
-    branches: [ main ]
+  push: { branches: [main] }
   pull_request:
-    branches: [ main ]
-
 jobs:
   test:
-    runs-on: arc-repo-mergecheck
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: mc, POSTGRES_PASSWORD: mc, POSTGRES_DB: mctest }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U mc" --health-interval 5s --health-retries 10
+    env:
+      PG_TEST_DSN: postgres://mc:mc@localhost:5432/mctest?sslmode=disable
     steps:
-    - uses: actions/checkout@v4
-
-    - name: Set up Go
-      uses: actions/setup-go@v4
-      with:
-        go-version: '1.22'
-
-    - name: Download dependencies
-      run: go mod download
-
-    - name: Run go vet
-      run: go vet ./...
-
-    - name: Run tests
-      run: go test ./...
-
-    - name: Build
-      run: go build -o mergecheck ./cmd/mergecheck
-
-    - name: Build Docker image
-      run: docker build -t mergecheck/mergecheck:latest .
-
-    - name: Run Snyk security scan
-      uses: snyk/actions/node@master
-      continue-on-error: true
-      env:
-        SNYK_TOKEN: ${{ secrets.SNYK_TOKEN }}
-      with:
-        command: monitor
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.22" }
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test -count=1 ./...
+      - run: go build ./...
+      - name: Evaluation (scanner quality gate)
+        run: go run ./cmd/mc-eval -split holdout -modes rules,strict

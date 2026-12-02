@@ -1,0 +1,25 @@
+# Caps what a burst of pull requests (or a hostile one) can consume.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: sandbox-quota
+  namespace: mergecheck-sandbox
+spec:
+  hard:
+    pods: "20"
+    requests.cpu: "8"
+    limits.cpu: "16"
+    limits.memory: 24Gi
+    persistentvolumeclaims: "20"
+    requests.storage: 60Gi
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: sandbox-defaults
+  namespace: mergecheck-sandbox
+spec:
+  limits:
+    - type: Container
+      default: { cpu: "1", memory: 512Mi, ephemeral-storage: 1Gi }
+      defaultRequest: { cpu: 100m, memory: 128Mi }
