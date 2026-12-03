@@ -132,7 +132,26 @@ A PR that touches none of `paths` is marked **Skipped** and gets a passing statu
 
 Manifests in `deploy/k8s/`: namespaces (sandbox namespace enforces Pod Security `restricted`), gVisor RuntimeClass, least-privilege RBAC, NetworkPolicies, quota, secret template, and the Deployment, Service and Ingress. Apply in order, set `SANDBOX=kubernetes` and `K8S_RUNTIME_CLASS=gvisor`, and use Postgres (`DATABASE_URL`) so replicas share the queue. You need a CNI that enforces NetworkPolicy and nodes with gVisor (or leave the runtime class empty and accept the shared-kernel risk).
 
-The `Build and deploy MergeCheck` workflow builds an immutable GHCR image for each push to `main`, deploys it to the `mergecheck` namespace, and waits for the rollout. Configure the repository Actions secret `KUBECONFIG` with credentials for that cluster; the cluster must be able to pull the GHCR package. Each image embeds its UTC build timestamp and short commit SHA, displayed in the dashboard footer and returned by `GET /version`.
+Production uses Argo CD and the Kustomize overlay in `deploy/k8s/`. The overlay sets the public URL and admin login and references the existing `mergecheck-secrets` Secret; it does not create or replace that Secret. The namespace must already exist, and the cluster must be able to pull the GHCR package.
+
+The `Build MergeCheck and propose deployment` workflow builds and publishes both an immutable commit-tagged image and `latest` to GHCR. It then opens or updates a deployment PR that changes only the production image tag. Merge the PR to promote the image; Argo CD reads the desired state from this repository. No `KUBECONFIG` secret or direct cluster access is used by GitHub Actions.
+
+Configure the repository Actions secret `GITOPS_PR_TOKEN` with a fine-grained PAT that has **Contents: read and write** and **Pull requests: read and write** access to this repository. The token is used only to create/update the deployment PR; `GITHUB_TOKEN` is used to publish the package. Each image embeds its UTC build timestamp and short commit SHA, displayed in the dashboard footer and returned by `GET /version`.
+
+For initial setup:
+
+1. In the Argo CD UI, create a `mergecheck-bootstrap` Application with repository `https://github.com/amrmoustafa123/mergecheck.git`, revision `main`, path `deploy/argocd`, destination `https://kubernetes.default.svc`, and namespace `argocd`.
+2. Leave auto-sync off and sync the bootstrap Application to create the child `mergecheck` Application.
+3. Inspect the child Application's diff against the existing `mergecheck` resources and perform its first sync manually. Confirm the Ingress, ConfigMap, Deployment, Service, and `mergecheck-secrets` reference are correct.
+4. After the first sync is verified, enable auto-sync in Git by adding this under `spec.syncPolicy` in `deploy/argocd/mergecheck.yaml`, then sync the bootstrap Application again:
+
+   ```yaml
+   automated:
+     prune: false
+     selfHeal: true
+   ```
+
+Subsequent deployment PR merges will then be applied automatically without pruning resources.
 
 ## Observability
 
