@@ -10,6 +10,7 @@ import (
 
 type Config struct {
 	Port, DataDir, PublicURL string
+	BuildTime, GitCommit     string
 	DatabaseURL              string // empty = single-node JSON file store
 	LogFormat                string // "text" or "json"
 	MetricsToken             string // if set, /metrics needs "Authorization: Bearer <token>"
@@ -58,6 +59,8 @@ func Load() Config {
 		Port:          env("PORT", "8080"),
 		DataDir:       env("DATA_DIR", "./data"),
 		PublicURL:     strings.TrimRight(env("PUBLIC_URL", ""), "/"),
+		BuildTime:     env("BUILD_TIME", "unknown"),
+		GitCommit:     env("GIT_COMMIT", "unknown"),
 		DatabaseURL:   env("DATABASE_URL", ""),
 		LogFormat:     env("LOG_FORMAT", "text"),
 		MetricsToken:  env("METRICS_TOKEN", ""),
@@ -74,7 +77,7 @@ func Load() Config {
 		MemoryMB:       envInt("SANDBOX_MEMORY_MB", 512),
 		CPUs:           env("SANDBOX_CPUS", "1"),
 		Images: map[string]string{
-			"go":     env("IMAGE_GO", "golang:1.22"),
+			"go":     env("IMAGE_GO", "golang:1.27.1"),
 			"node":   env("IMAGE_NODE", "node:20-slim"),
 			"python": env("IMAGE_PYTHON", "python:3.12-slim"),
 		},

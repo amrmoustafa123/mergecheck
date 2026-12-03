@@ -289,3 +289,25 @@ func TestMetricsAndHealth(t *testing.T) {
 		t.Errorf("healthz: %d", c)
 	}
 }
+
+func TestVersion(t *testing.T) {
+	srv, _, _ := newServer(t, func(c *config.Config) {
+		c.BuildTime = "2026-12-03T03:00:00Z"
+		c.GitCommit = "abc1234"
+	})
+	code, body := get(t, srv, "/version", nil)
+	if code != http.StatusOK {
+		t.Fatalf("version status = %d, want %d", code, http.StatusOK)
+	}
+
+	var info struct {
+		BuiltAt string `json:"built_at"`
+		Commit  string `json:"commit"`
+	}
+	if err := json.Unmarshal([]byte(body), &info); err != nil {
+		t.Fatalf("decode version: %v", err)
+	}
+	if info.BuiltAt != "2026-12-03T03:00:00Z" || info.Commit != "abc1234" {
+		t.Errorf("version info = %+v", info)
+	}
+}

@@ -43,6 +43,7 @@ func New(cfg config.Config, repo store.Repo, p *pipeline.Pipeline, reg *metrics.
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.index)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
+	mux.HandleFunc("GET /version", s.version)
 	mux.HandleFunc("GET /readyz", s.ready)
 	mux.HandleFunc("GET /metrics", s.metrics)
 	mux.HandleFunc("GET /auth/login", s.login)
@@ -61,6 +62,13 @@ func New(cfg config.Config, repo store.Repo, p *pipeline.Pipeline, reg *metrics.
 func (s *Server) index(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write(indexHTML)
+}
+
+func (s *Server) version(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{
+		"built_at": s.cfg.BuildTime,
+		"commit":   s.cfg.GitCommit,
+	})
 }
 
 func (s *Server) ready(w http.ResponseWriter, _ *http.Request) {

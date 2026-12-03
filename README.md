@@ -132,10 +132,13 @@ A PR that touches none of `paths` is marked **Skipped** and gets a passing statu
 
 Manifests in `deploy/k8s/`: namespaces (sandbox namespace enforces Pod Security `restricted`), gVisor RuntimeClass, least-privilege RBAC, NetworkPolicies, quota, secret template, and the Deployment, Service and Ingress. Apply in order, set `SANDBOX=kubernetes` and `K8S_RUNTIME_CLASS=gvisor`, and use Postgres (`DATABASE_URL`) so replicas share the queue. You need a CNI that enforces NetworkPolicy and nodes with gVisor (or leave the runtime class empty and accept the shared-kernel risk).
 
+The `Build and deploy MergeCheck` workflow builds an immutable GHCR image for each push to `main`, deploys it to the `mergecheck` namespace, and waits for the rollout. Configure the repository Actions secret `KUBECONFIG` with credentials for that cluster; the cluster must be able to pull the GHCR package. Each image embeds its UTC build timestamp and short commit SHA, displayed in the dashboard footer and returned by `GET /version`.
+
 ## Observability
 
 - `GET /metrics` with `Authorization: Bearer $METRICS_TOKEN`: reviews by outcome, end-to-end and per-stage durations, test results, findings by severity and scanner, retries, queue depth, running reviews, webhook outcomes.
 - `LOG_FORMAT=json` for structured logs. `/healthz` (liveness), `/readyz` (database reachable).
+- `GET /version`: deployed image build timestamp (`built_at`) and short Git commit (`commit`).
 - Alert rules in `deploy/prometheus/alerts.yml`: queue backlog, error rate, slow reviews, retries, webhook signature failures, instance down.
 
 ## Evaluation
