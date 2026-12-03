@@ -15,7 +15,13 @@ jobs:
     - name: Set up Go
       uses: actions/setup-go@v4
       with:
-        go-version: '1.22'
+        go-version: '1.27.1'
+
+    - name: Install goimports
+      run: |
+        mkdir -p "$RUNNER_TEMP/bin"
+        GOBIN="$RUNNER_TEMP/bin" go install golang.org/x/tools/cmd/goimports@v0.28.0
+        echo "$RUNNER_TEMP/bin" >> "$GITHUB_PATH"
 
     - name: Cache Go modules
       uses: actions/cache@v3
@@ -33,17 +39,23 @@ jobs:
 
     - name: Check go fmt
       run: |
-        gofmt -l ./cmd/ ./internal/ 2>&1
-        if [ $? -ne 0 ]; then
-          echo "❌ gofmt check failed - run 'gofmt -w ./cmd/ ./internal/'"
+        files="$(gofmt -l ./cmd/ ./internal/)"
+        if [ -n "$files" ]; then
+          echo "$files"
+          echo "::error::gofmt check failed - run 'gofmt -w ./cmd/ ./internal/'"
           exit 1
         fi
         echo "✅ gofmt check passed"
 
     - name: Check for unused imports
-      run: goimports -l ./cmd/ ./internal/ 2>&1
-      env:
-        GOFLAGS: -mod=mod
+      run: |
+        files="$(goimports -l ./cmd/ ./internal/)"
+        if [ -n "$files" ]; then
+          echo "$files"
+          echo "::error::goimports found files that need import formatting"
+          exit 1
+        fi
+        echo "goimports check passed"
 
     - name: Run golangci-lint (if available)
       run: |

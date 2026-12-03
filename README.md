@@ -78,7 +78,7 @@ Known limits: containers share the host kernel unless you use gVisor. The Docker
 
 ## Run it locally
 
-Requirements: Go 1.22+. Docker is only needed for the Docker sandbox.
+Requirements: Go 1.27.1+. Docker is only needed for the Docker sandbox.
 
 ```bash
 cp .env.example .env
