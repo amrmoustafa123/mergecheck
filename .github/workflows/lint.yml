@@ -5,12 +5,10 @@ on:
     branches: [ main, release/* ]
   pull_request:
     branches: [ main ]
-  commit:
-    types: [merged]
 
 jobs:
   lint:
-    runs-on: arc-repo-mergecheck
+    runs-on: ubuntu-latest
     steps:
     - uses: actions/checkout@v4
 
@@ -23,7 +21,7 @@ jobs:
       uses: actions/cache@v3
       with:
         path: /root/go/pkg/mod
-        key: go-${{ runner.GoVersion }}-${{ hashFiles go.mod go.sum }}
+        key: go-${{ runner.GoVersion }}-${{ hashFiles('go.mod', 'go.sum') }}
         restore-keys: |
           go-${{ runner.GoVersion }}-
 

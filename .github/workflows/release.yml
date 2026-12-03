@@ -7,7 +7,7 @@ on:
 
 jobs:
   release:
-    runs-on: arc-repo-mergecheck
+    runs-on: ubuntu-latest
     permissions:
       contents: write
       packages: write
