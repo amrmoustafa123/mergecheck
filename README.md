@@ -17,7 +17,21 @@ MergeCheck reviews GitHub pull requests before they merge. For each PR it runs t
 
 Go, standard library plus one database driver. One binary.
 
-<!-- Add a screenshot after your first run: ![Dashboard](docs/dashboard.png) -->
+## Live dashboard
+
+<p align="center">
+  <img src="assets/demo/mergecheck-dashboard.png" alt="MergeCheck live dashboard showing review metrics, repositories, and history" width="100%" />
+</p>
+
+<p align="center">
+  <a href="assets/demo/mergecheck-walkthrough.mp4">
+    <img src="assets/demo/mergecheck-demo.gif" alt="Short MergeCheck dashboard walkthrough; open the MP4 video" width="100%" />
+  </a><br />
+  <a href="assets/demo/mergecheck-walkthrough.mp4"><strong>Watch the complete 4-minute walkthrough (MP4)</strong></a> ·
+  <a href="assets/demo/mergecheck-demo.mp4">8-second preview</a>
+</p>
+
+The full tour covers dashboard metrics, repository and history views, verdict filters and search, submitting a pull request, live pipeline progress, detailed results, and the admin audit log. Its recorded review ends **Blocked**: the sandbox test timed out, and the AI reviewer also reported a defect. The video shows those results rather than presenting the review as a pass.
 
 ```mermaid
 flowchart LR

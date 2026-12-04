@@ -74,9 +74,7 @@ jobs:
         prerelease: false
 
     - name: Upload binary release asset
-      uses: actions/upload-release-asset@v1
-      with:
-        upload_url: ${{ github.server_url }}/repos/${{ github.repository }}/releases/${{ github.run_id }}/assets
-        name: mergecheck-linux-amd64
-        file: mergecheck
-        asset_type: application/octet-stream
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      run: |
+        gh release upload ${{ github.ref_name }} mergecheck --clobber
