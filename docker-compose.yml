@@ -30,6 +30,7 @@ services:
     volumes:
       - ./data:/data
       - /var/run/docker.sock:/var/run/docker.sock
+      - /home/novo/.gh-keys:/keys:ro
     restart: always
 
 volumes:
