@@ -462,7 +462,7 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 					msg += ": " + err.Error()
 				}
 				testOut = res.Output
-				_ = p.Repo.Update(id, func(r *store.Review) { r.LogTail = tailStr(res.Output, 6000) })
+				_ = p.Repo.Update(id, func(r *store.Review) { r.LogTail = tailStr(res.Output, 26000) })
 				return "failed", msg
 			}
 		}
@@ -487,7 +487,7 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 		}
 		_ = p.Repo.Update(id, func(r *store.Review) {
 			r.Metrics.TestsStatus, r.Metrics.TestMS, r.Metrics.PeakMemMB = testsStatus, res.Duration.Milliseconds(), res.PeakMemMB
-			r.LogTail = tailStr(res.Output, 6000)
+			r.LogTail = tailStr(res.Output, 26000)
 		})
 		detail := fmt.Sprintf("%s in %s, peak %.0f MB", testsStatus, res.Duration.Round(100*time.Millisecond), res.PeakMemMB)
 		if testsStatus == "passed" {
