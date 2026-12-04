@@ -24,7 +24,7 @@ import (
 
 var ErrNotAllowed = errors.New("repository is not in ALLOWED_REPOS")
 
-var stageNames = []string{"Fetch", "Scan", "Sandbox", "AI review", "Report"}
+var stageNames = []string{"Fetch", "Scan", "Sandbox", "Load Test", "AI review", "Report"}
 
 func newStages() []store.Stage {
 	st := make([]store.Stage, len(stageNames))
@@ -496,9 +496,32 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 		return "failed", detail
 	})
 
-	// 4. AI review (optional).
-	var aiRes *ai.Result
+	// 4. Load Test
 	step(3, func() (string, string) {
+		if rcfg.LoadTest.Command == "" {
+			return "skipped", "no load_test command defined"
+		}
+		s, err := getSession()
+		if err != nil {
+			return "failed", err.Error()
+		}
+		t := rcfg.LoadTest.Timeout
+		if t == 0 {
+			t = 5 * time.Minute
+		}
+		out, err := s.Exec(ctx, sandbox.Step{Name: "load", Image: "alpine/curl", Script: rcfg.LoadTest.Command, Network: true, Timeout: t})
+		if err != nil {
+			return "failed", err.Error()
+		}
+		if out.ExitCode != 0 {
+			return "failed", fmt.Sprintf("exit code %d: %s", out.ExitCode, out.Output)
+		}
+		return "done", "passed"
+	})
+
+	// 5. AI review (optional).
+	var aiRes *ai.Result
+	step(4, func() (string, string) {
 		if !p.AI.Enabled() {
 			return "skipped", "no GEMINI_API_KEY, using rules-only verdict"
 		}
@@ -528,7 +551,7 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 	})
 
 	// 5. Report back to GitHub.
-	step(4, func() (string, string) {
+	step(5, func() (string, string) {
 		switch {
 		case !gh.HasToken():
 			return "skipped", "no GitHub credentials, results stay on the dashboard"

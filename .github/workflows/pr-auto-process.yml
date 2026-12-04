@@ -1,0 +1,29 @@
+name: PR Auto-Acknowledge and Trigger
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+jobs:
+  acknowledge-and-trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Post Acknowledgment
+        uses: actions/github-script@v6
+        with:
+          github-token: ${{ secrets.MERGECHECK_DEV_TOKEN }}
+          script: |
+            github.rest.issues.createComment({
+              issue_number: context.issue.number,
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              body: '🚀 **PR Acknowledged:** The `mergecheck-dev` team has picked up this PR and is starting automated analysis.'
+            })
+
+      - name: Trigger Automated Analysis
+        uses: benc-uk/workflow-dispatch@v1
+        with:
+          workflow: automated-analysis.yml
+          repo: mergecheck/mergecheck
+          token: ${{ secrets.MERGECHECK_DEV_TOKEN }}
+          inputs: '{ "pr_number": "${{ github.event.pull_request.number }}", "repo_name": "${{ github.repository }}" }'
