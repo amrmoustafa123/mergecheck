@@ -15,7 +15,7 @@ jobs:
     env:
       PG_TEST_DSN: postgres://mc:mc@localhost:5432/mctest?sslmode=disable
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: actions/setup-go@v5
         with: { go-version: "1.23" }
       - run: test -z "$(gofmt -l .)"
