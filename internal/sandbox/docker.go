@@ -169,6 +169,10 @@ func (d *Docker) run(ctx context.Context, dir string, st Step) (Result, error) {
 		args = append(args, "--network", "none")
 	}
 	script := "cd '/tmp/work/" + strings.Trim(st.Workdir, "/") + "' && " + st.Script
+	if st.TrackCPU {
+		before, after := cpuUsageFragments()
+		script = before + "{ " + script + "; }; mc_rc=$?; " + after + " exit \"$mc_rc\""
+	}
 	args = append(args, st.Image, "-c", script)
 	if out, err := d.docker(ctx, args...); err != nil {
 		return res, fmt.Errorf("docker create: %s", out)
@@ -224,6 +228,7 @@ func (d *Docker) run(ctx context.Context, dir string, st Step) (Result, error) {
 	close(done)
 	res.PeakMemMB = <-peak
 	res.Output, res.Stdout = string(tail.buf), head.buf
+	res.CPUTimeMS, res.CPUTracked, res.Output = parseCPUTime(res.Output)
 
 	var ee *exec.ExitError
 	switch {
