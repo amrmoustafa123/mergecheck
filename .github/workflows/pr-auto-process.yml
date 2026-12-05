@@ -20,12 +20,21 @@ jobs:
         with:
           github-token: ${{ steps.generate-token.outputs.token }}
           script: |
-            github.rest.issues.createComment({
-              issue_number: context.issue.number,
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              body: '🚀 **PR Acknowledged:** The `mergecheck-dev` bot has picked up this PR and is starting automated analysis.'
-            })
+            const { owner, repo, number } = context.issue;
+            const comments = await github.rest.issues.listComments({
+              owner,
+              repo,
+              issue_number: number,
+            });
+            const botComment = comments.data.find(c => c.body.includes('🚀 **PR Acknowledged:**'));
+            if (!botComment) {
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: number,
+                body: '🚀 **PR Acknowledged:** The `mergecheck-dev` bot has picked up this PR and is starting automated analysis.'
+              });
+            }
 
       - name: Trigger Automated Analysis
         uses: benc-uk/workflow-dispatch@v1
