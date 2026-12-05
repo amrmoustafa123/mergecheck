@@ -608,6 +608,9 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 }
 
 func (p *Pipeline) finishSkipped(ctx context.Context, rv *store.Review, gh *github.Client, canWrite bool, start time.Time, why string) error {
+	if canWrite {
+		_ = gh.SetStatus(ctx, rv.Owner, rv.Repo, rv.HeadSHA, "success", "No relevant changes, review skipped", p.link(rv.ID))
+	}
 	var final *store.Review
 	_ = p.Repo.Update(rv.ID, func(r *store.Review) {
 		for i := 1; i < len(r.Stages); i++ {
@@ -619,7 +622,6 @@ func (p *Pipeline) finishSkipped(ctx context.Context, rv *store.Review, gh *gith
 		final = r
 	})
 	if canWrite {
-		_ = gh.SetStatus(ctx, rv.Owner, rv.Repo, rv.HeadSHA, "success", "No relevant changes, review skipped", p.link(rv.ID))
 		if final != nil {
 			if url, err := gh.UpsertComment(ctx, rv.Owner, rv.Repo, rv.Number, RenderComment(final, p.link(rv.ID))); err == nil {
 				_ = p.Repo.Update(rv.ID, func(r *store.Review) { r.CommentURL = url })
