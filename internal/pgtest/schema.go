@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"database/sql"
 	"encoding/hex"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -15,16 +16,6 @@ import (
 // on every connection. The test role must be able to create schemas.
 func SchemaDSN(t *testing.T, dsn string) string {
 	t.Helper()
-
-	// Normalize URL DSNs so the search_path override works with either
-	// lib/pq connection string format.
-	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
-		var err error
-		dsn, err = pq.ParseURL(dsn)
-		if err != nil {
-			t.Fatal("invalid PostgreSQL test URL")
-		}
-	}
 
 	var suffix [16]byte
 	if _, err := rand.Read(suffix[:]); err != nil {
@@ -37,15 +28,34 @@ func SchemaDSN(t *testing.T, dsn string) string {
 		t.Fatalf("open PostgreSQL test database: %v", err)
 	}
 	t.Cleanup(func() { db.Close() })
-	// nosemgrep -- generated schema name is random and identifier-quoted
+	// nosemgrep: go.lang.security.audit.sqli.gosql-sqli,go.lang.security.audit.sqli.string-formatted-query -- schema is random and identifier-quoted
 	if _, err := db.Exec("CREATE SCHEMA " + pq.QuoteIdentifier(schema)); err != nil {
 		t.Fatalf("create PostgreSQL test schema: %v", err)
 	}
 	t.Cleanup(func() {
+		// nosemgrep: go.lang.security.audit.sqli.gosql-sqli,go.lang.security.audit.sqli.string-formatted-query -- schema is random and identifier-quoted
 		if _, err := db.Exec("DROP SCHEMA " + pq.QuoteIdentifier(schema) + " CASCADE"); err != nil {
 			t.Errorf("drop PostgreSQL test schema: %v", err)
 		}
 	})
 
-	return dsn + " search_path=" + schema
+	connectionDSN, err := withSearchPath(dsn, schema)
+	if err != nil {
+		t.Fatalf("configure PostgreSQL test schema: %v", err)
+	}
+	return connectionDSN
+}
+
+func withSearchPath(dsn, schema string) (string, error) {
+	if strings.HasPrefix(dsn, "postgres://") || strings.HasPrefix(dsn, "postgresql://") {
+		u, err := url.Parse(dsn)
+		if err != nil {
+			return "", err
+		}
+		query := u.Query()
+		query.Set("options", strings.TrimSpace(query.Get("options")+" -c search_path="+schema))
+		u.RawQuery = query.Encode()
+		return u.String(), nil
+	}
+	return strings.TrimSpace(dsn) + " options='-c search_path=" + schema + "'", nil
 }
