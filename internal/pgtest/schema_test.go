@@ -27,3 +27,11 @@ func TestWithSearchPathKeywordDSN(t *testing.T) {
 		t.Fatalf("DSN=%q err=%v", got, err)
 	}
 }
+
+func TestWithSearchPathKeywordDSNPreservesExistingOptions(t *testing.T) {
+	got, err := withSearchPath("host=localhost options='-c statement_timeout=30' dbname=test", "mc_test_123")
+	want := "host=localhost options='-c statement_timeout=30 -c search_path=mc_test_123' dbname=test"
+	if err != nil || got != want {
+		t.Fatalf("DSN=%q err=%v, want %q", got, err, want)
+	}
+}
