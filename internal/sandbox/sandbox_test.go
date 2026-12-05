@@ -63,6 +63,33 @@ func TestK8sExecScriptQuotesWorkdir(t *testing.T) {
 
 type fakeFS map[string]string // path -> contents; "" key lists root
 
+func TestDockerScriptQuotesWorkdir(t *testing.T) {
+	root := t.TempDir()
+	marker := filepath.Join(root, "injected")
+	workdir := "work'; touch injected; #"
+	cmd := exec.Command("sh", "-c", dockerExecScript(root, workdir, "true"))
+	cmd.Dir = root
+	_, _ = cmd.CombinedOutput()
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("workdir was interpreted as shell syntax")
+	} else if !os.IsNotExist(err) {
+		t.Fatalf("check injection marker: %v", err)
+	}
+}
+
+func TestK8sExecScriptQuotesWorkdir(t *testing.T) {
+	root := t.TempDir()
+	marker := filepath.Join(root, "injected")
+	cmd := exec.Command("sh", "-c", k8sExecScript(root, "work'; touch injected; #", "true"))
+	cmd.Dir = root
+	_, _ = cmd.CombinedOutput()
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("workdir was interpreted as shell syntax")
+	} else if !os.IsNotExist(err) {
+		t.Fatalf("check injection marker: %v", err)
+	}
+}
+
 func (f fakeFS) ListDir(_ context.Context, path string) ([]string, error) {
 	prefix := path
 	if prefix != "" {
