@@ -171,7 +171,8 @@ func (d *Docker) run(ctx context.Context, dir string, st Step) (Result, error) {
 	script := "cd '/tmp/work/" + strings.Trim(st.Workdir, "/") + "' && " + st.Script
 	if st.TrackCPU {
 		before, after := cpuUsageFragments()
-		script = before + "{ " + script + "; }; mc_rc=$?; " + after + " exit \"$mc_rc\""
+		script = before + "mc_exit_trap() { mc_rc=$?; " + after + " exit \"$mc_rc\"; }; trap mc_exit_trap EXIT\n" +
+			"{\n" + script + "\n}; mc_rc=$?; trap - EXIT\n" + after + " exit \"$mc_rc\""
 	}
 	args = append(args, st.Image, "-c", script)
 	if out, err := d.docker(ctx, args...); err != nil {

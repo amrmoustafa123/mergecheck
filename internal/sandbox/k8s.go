@@ -260,9 +260,11 @@ func (s *k8sSession) job(ctx context.Context, js jobSpec) (Result, error) {
 			cpuBefore, cpuAfter = cpuUsageFragments()
 		}
 		if js.capture {
-			script = cpuBefore + "{ " + script + " ; } >/tmp/mc.out 2>/tmp/mc.err; rc=$?; echo __MC_OUT_BEGIN__; cat /tmp/mc.out; echo __MC_OUT_END__; tail -c 20000 /tmp/mc.err >&2"
+			script = cpuBefore + "mc_exit_trap() { rc=$?; " + cpuAfter + " exit \"$rc\"; }; trap mc_exit_trap EXIT\n" +
+				"{\n" + script + "\n} >/tmp/mc.out 2>/tmp/mc.err; rc=$?; trap - EXIT\n" + cpuAfter + "; echo __MC_OUT_BEGIN__; cat /tmp/mc.out; echo __MC_OUT_END__; tail -c 20000 /tmp/mc.err >&2"
 		} else {
-			script = cpuBefore + "{ " + script + " 2>&1; }; rc=$?"
+			script = cpuBefore + "mc_exit_trap() { rc=$?; " + cpuAfter + " exit \"$rc\"; }; trap mc_exit_trap EXIT\n" +
+				"{\n" + script + "\n} 2>&1; rc=$?; trap - EXIT\n" + cpuAfter
 		}
 		script += "; " + peak
 		if js.trackCPU {
