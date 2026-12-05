@@ -892,7 +892,7 @@ func inlineSuggestions(review *store.Review, failOn string) []github.InlineComme
 		pathHash := sha256.Sum256([]byte(comment.File))
 		marker := fmt.Sprintf("<!-- mergecheck-suggestion:%s:%x:%d -->", review.HeadSHA, pathHash, comment.Line)
 		body := fmt.Sprintf("Potential fix for this blocking issue:\n\n```suggestion\n%s\n```\n\n%s", comment.Suggestion, marker)
-		comments = append(comments, github.InlineComment{Path: comment.File, Line: comment.Line, Side: "RIGHT", Body: body, Marker: marker})
+		comments = append(comments, github.InlineComment{Path: comment.File, Line: comment.Line, Side: "RIGHT", Body: body, Marker: "<!-- mergecheck-suggestion:"})
 	}
 	return comments
 }
