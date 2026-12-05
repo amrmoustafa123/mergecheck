@@ -73,8 +73,13 @@ jobs:
         PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
       run: |
         if [ -n "$PR_BASE_SHA" ] && [ -n "$PR_HEAD_SHA" ]; then
-          npx --yes commitlint@21.3.0 --default-config --from "$PR_BASE_SHA" --to "$PR_HEAD_SHA"
+          commits="$(git rev-list --no-merges --reverse "$PR_BASE_SHA..$PR_HEAD_SHA")"
         else
-          npx --yes commitlint@21.3.0 --default-config --from HEAD~1 --to HEAD
+          commits="$(git rev-list --no-merges -n 1 HEAD)"
+        fi
+        if [ -n "$commits" ]; then
+          while IFS= read -r commit; do
+            git show -s --format=%B "$commit" | npx --yes commitlint@21.3.0 --default-config
+          done <<< "$commits"
         fi
         echo "✅ Conventional commits check passed"
