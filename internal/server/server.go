@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -10,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime"
@@ -18,10 +20,12 @@ import (
 	"strings"
 	"time"
 
+	"mergecheck/internal/ai"
 	"mergecheck/internal/config"
 	"mergecheck/internal/github"
 	"mergecheck/internal/metrics"
 	"mergecheck/internal/pipeline"
+	"mergecheck/internal/scan"
 	"mergecheck/internal/store"
 )
 
@@ -156,6 +160,10 @@ func (s *Server) retryAI(w http.ResponseWriter, r *http.Request, sess Session) {
 	})
 	writeJSON(w, 200, map[string]string{"status": "queued"})
 }
+
+func (s *Server) submit(w http.ResponseWriter, r *http.Request, sess Session) {
+	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt != "application/json" {
+		writeJSON(w, 415, map[string]string{"error": "Content-Type must be application/json"}) // blocks cross-site form posts
 		return
 	}
 	var in struct {
@@ -251,7 +259,9 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 			FullName string `json:"full_name"`
 		} `json:"repository"`
 		PullRequest struct {
-			Draft bool `json:"draft"`
+			Draft bool   `json:"draft"`
+			Body  string `json:"body"`
+			Title string `json:"title"`
 		} `json:"pull_request"`
 	}
 	if json.Unmarshal(body, &ev) != nil {
@@ -281,6 +291,9 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 			reply(400, "bad_payload", map[string]string{"error": "bad repository"})
 			return
 		}
+		if ev.Action == "opened" && ev.PullRequest.Body == "" && s.p.AI.Enabled() {
+			go s.autoDescribe(owner, repo, ev.Number, ev.PullRequest.Title, ev.Installation.ID)
+		}
 		rv, dup, err := s.p.Submit(r.Context(), owner, repo, ev.Number, "github-webhook", ev.Installation.ID)
 		switch {
 		case errors.Is(err, pipeline.ErrNotAllowed):
@@ -293,6 +306,32 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 	default:
 		reply(200, "ignored", map[string]string{"ignored": "event not handled"})
 	}
+}
+
+func (s *Server) autoDescribe(owner, repo string, num int, title string, instID int64) {
+	ctx := context.Background()
+	gh, _, err := s.p.ClientFor(ctx, instID)
+	if err != nil {
+		return
+	}
+	diff, err := gh.GetDiff(ctx, owner, repo, num)
+	if err != nil {
+		return
+	}
+	// Use the AI client to generate a summary
+	// Note: We are using a simplified prompt for the description.
+	res, err := s.p.AI.Review(ctx, ai.Input{
+		Repo:          owner + "/" + repo,
+		Title:         title,
+		AnnotatedDiff: scan.Annotate(diff, 30_000),
+	})
+	if err != nil {
+		return
+	}
+
+	// Prepend a marker and the summary
+	body := fmt.Sprintf("%s\n\n## Summary\n%s", github.Marker, res.Summary)
+	_ = gh.UpdatePRBody(ctx, owner, repo, num, body)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

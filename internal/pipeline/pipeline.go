@@ -103,9 +103,9 @@ func (p *Pipeline) audit(actor, action, target, detail string) {
 	_ = p.Repo.Audit(store.AuditEntry{Actor: actor, Action: action, Target: target, Detail: detail})
 }
 
-// clientFor returns a GitHub client for the review: an installation-scoped
+// ClientFor returns a GitHub client for the review: an installation-scoped
 // token when the GitHub App covers the repo, otherwise the base client.
-func (p *Pipeline) clientFor(ctx context.Context, installation int64) (*github.Client, string, error) {
+func (p *Pipeline) ClientFor(ctx context.Context, installation int64) (*github.Client, string, error) {
 	if installation != 0 && p.App != nil {
 		tok, err := p.App.InstallationToken(ctx, installation)
 		if err != nil {
@@ -136,7 +136,7 @@ func (p *Pipeline) Submit(ctx context.Context, owner, repo string, num int, acto
 			installation = id
 		}
 	}
-	gh, _, err := p.clientFor(ctx, installation)
+	gh, _, err := p.ClientFor(ctx, installation)
 	if err != nil {
 		return nil, false, err
 	}
@@ -225,7 +225,7 @@ func (p *Pipeline) fail(rv *store.Review, err error) {
 	if final != nil && p.M != nil {
 		p.M.done(final)
 	}
-	if gh, _, cerr := p.clientFor(context.Background(), rv.InstallationID); cerr == nil && p.canComment(rv, gh) {
+	if gh, _, cerr := p.ClientFor(context.Background(), rv.InstallationID); cerr == nil && p.canComment(rv, gh) {
 		_ = gh.SetStatus(context.Background(), rv.Owner, rv.Repo, rv.HeadSHA, "error", "MergeCheck could not finish", p.link(rv.ID))
 	}
 	slog.Error("review failed", "review", rv.ID, "err", err)
@@ -280,7 +280,7 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 		r.Stages, r.Findings, r.AIComments = newStages(), []store.Finding{}, []store.AIComment{}
 		r.Metrics, r.LogTail, r.Verdict, r.Summary, r.Reasons, r.CommentURL = store.Metrics{TestsStatus: "skipped"}, "", "", "", nil, ""
 	})
-	gh, token, err := p.clientFor(ctx, rv.InstallationID)
+	gh, token, err := p.ClientFor(ctx, rv.InstallationID)
 	if err != nil {
 		return retryable(err)
 	}
@@ -523,7 +523,7 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 		return "done", "passed"
 	})
 
-// 5. AI review (optional).
+	// 5. AI review (optional).
 	var aiRes *ai.Result
 	step(4, func() (string, string) {
 		if !p.AI.Enabled() {
@@ -535,7 +535,7 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 			aiRes = &ai.Result{Verdict: rv.Verdict, Summary: rv.Summary, Comments: rv.AIComments}
 			return "done", "already completed"
 		}
-		
+
 		res, err := p.AI.Review(ctx, ai.Input{Repo: rv.Owner + "/" + rv.Repo, Number: rv.Number, Title: rv.Title,
 			Author: rv.Author, AnnotatedDiff: scan.Annotate(diff, 60_000), Findings: findings,
 			TestsStatus: testsStatus, TestOutput: testOut})
