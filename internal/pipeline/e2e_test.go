@@ -20,9 +20,9 @@ import (
 	"mergecheck/internal/ai"
 	"mergecheck/internal/config"
 	"mergecheck/internal/github"
+	"mergecheck/internal/pgtest"
 	"mergecheck/internal/sandbox"
 	"mergecheck/internal/store"
-	"mergecheck/internal/testpg"
 )
 
 const diff = `diff --git a/app/config.py b/app/config.py
@@ -38,11 +38,13 @@ const diff = `diff --git a/app/config.py b/app/config.py
 func testRepo(t *testing.T) store.Repo {
 	t.Helper()
 	if dsn := os.Getenv("PG_TEST_DSN"); dsn != "" {
-		r, err := store.OpenPG(testpg.SchemaDSN(t, dsn))
+		r, err := store.OpenPG(pgtest.SchemaDSN(t, dsn))
+		if r != nil {
+			t.Cleanup(func() { r.Close() })
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { r.Close() })
 		return r
 	}
 	r, err := store.Open(t.TempDir())
