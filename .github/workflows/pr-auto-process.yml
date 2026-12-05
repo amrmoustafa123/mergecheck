@@ -12,7 +12,7 @@ jobs:
         id: generate-token
         uses: tibdex/github-app-token@v2
         with:
-          app_id: ${{ secrets.GH_OAUTH_CLIENT_ID }}
+          app_id: ${{ secrets.GH_OAUTH_APP_ID }}
           private_key: ${{ secrets.MERGECHECK_DEV_TOKEN }}
   
       - name: Post Acknowledgment
