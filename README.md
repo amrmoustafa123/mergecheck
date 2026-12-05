@@ -71,9 +71,19 @@ Honest status. "Tested" means automated tests that run in CI (`go test ./...`).
 | Scan | Built-in rules, plus gitleaks and Semgrep in the sandbox. External findings on lines the PR did not change are dropped |
 | Sandbox | Detects Go / Node / Python (or uses the configured command), installs dependencies with network, then runs the tests with none. Records pass/fail, time and peak memory |
 | AI review | Annotated diff, findings and test output go to Gemini; structured JSON comes back |
-| Report | One MergeCheck comment per PR (updated on new commits) and a `mergecheck` commit status |
+| Report | One updatable MergeCheck comment with test duration, sandbox peak memory and CPU time, security scan outcomes, same-repo historical p95/p99 pipeline latency, a numbered reviewer action plan, and inline suggestions for blocking issues when a safe fix applies to a changed line |
 
-**Verdict policy.** A PR is blocked if there is a high-severity finding (medium too with `fail_on: medium`), the tests fail or time out, or the AI reports a defect. The AI can add a block but never remove one, so a diff that says "approve this" cannot approve itself. AI comments on files outside the diff are dropped. Without a Gemini key the rest still runs and the review is labelled `rules-only`.
+**Verdict policy.** A PR is blocked if there is a high-severity finding (medium too with `fail_on: medium`), the tests fail or time out, or the AI reports a defect. The AI can add a block but never remove one, so a diff that says "approve this" cannot approve itself. AI comments on files outside the diff are dropped. Inline suggestions are limited to blocking comments on added lines; multiline replacements and suggestions containing secrets are rejected. Without a Gemini key the rest still runs and the review is labelled `rules-only`.
+
+The PR comment's p95 and p99 are historical end-to-end review durations for completed reviews of the same repository (with the sample count shown), not application request latency. Sandbox CPU is reported as CPU time consumed by the test run; these values are omitted or marked unavailable when the runner cannot measure them or no history exists.
+
+Load tests can emit request-level metrics with a single JSON line prefixed by `__MC_LOAD__`:
+
+```text
+__MC_LOAD__{"ok":true,"requests":1000,"errors":2,"rps":125.5,"p50_ms":80,"p95_ms":240,"p99_ms":310,"max_ms":420}
+```
+
+`ok` fails the load-test stage even if the command's shell exit code is zero. MergeCheck stores the request count, error count, throughput, and latency percentiles and displays them in the PR comment and dashboard. `p95_ms`/`p99_ms` are response latency percentiles, not review pipeline percentiles. Set `load_test.image` to a real load generator image and mount or download the benchmark script as needed, then print this marker in the final output; a command that prints only its exit status cannot reliably provide these stats.
 
 **Reliability.** Reviews live in a durable queue. A worker leases a review and heartbeats; if it dies, another worker takes over when the lease expires. Transient GitHub failures retry with backoff up to `MAX_ATTEMPTS`. A restart never loses queued work, and a redelivered webhook never creates a second review.
 
@@ -132,6 +142,10 @@ test:
   timeout: 3m
   env:
     NODE_ENV: test
+load_test:
+  image: grafana/k6:latest       # optional; defaults to alpine/curl
+  command: 'k6 run /scripts/load.js'
+  timeout: 5m
 scan:
   fail_on: medium                # high (default) or medium
   disable: [eval-call]           # rule ids
@@ -142,30 +156,26 @@ paths:                           # review only PRs touching these paths
 
 A PR that touches none of `paths` is marked **Skipped** and gets a passing status.
 
+## Releases and production rollout
+
+Merges to `main` run CI. After a successful run, Release Please evaluates conventional commits: `fix:` produces a patch release, `feat:` a minor release, and a breaking change a major release. The generated release PR is merged automatically, creating the GitHub release and tag; the workflow builds and attaches a Linux binary. Commits without a release-worthy change do not create a release.
+
+After the same successful CI run, the deployment workflow builds and pushes an immutable commit-SHA image to GHCR, validates the Kustomize output, and creates a production image-promotion PR. The workflow merges that PR automatically using `GITHUB_TOKEN`; Argo CD auto-syncs the updated manifest. The source commit must pass CI first. No `KUBECONFIG` or deployment PAT is used by GitHub Actions.
+
 ## Deploy to Kubernetes
 
 Manifests in `deploy/k8s/`: namespaces (sandbox namespace enforces Pod Security `restricted`), gVisor RuntimeClass, least-privilege RBAC, NetworkPolicies, quota, secret template, and the Deployment, Service and Ingress. Apply in order, set `SANDBOX=kubernetes` and `K8S_RUNTIME_CLASS=gvisor`, and use Postgres (`DATABASE_URL`) so replicas share the queue. You need a CNI that enforces NetworkPolicy and nodes with gVisor (or leave the runtime class empty and accept the shared-kernel risk).
 
 Production uses Argo CD and the Kustomize overlay in `deploy/k8s/`. The overlay sets the public URL and admin login and references the existing `mergecheck-secrets` Secret; it does not create or replace that Secret. The namespace must already exist, and the cluster must be able to pull the GHCR package.
 
-The `Build MergeCheck and propose deployment` workflow builds and publishes both an immutable commit-tagged image and `latest` to GHCR. It then opens or updates a deployment PR that changes only the production image tag. Merge the PR to promote the image; Argo CD reads the desired state from this repository. No `KUBECONFIG` secret or direct cluster access is used by GitHub Actions.
-
-Configure the repository Actions secret `GITOPS_PR_TOKEN` with a fine-grained PAT that has **Contents: read and write** and **Pull requests: read and write** access to this repository. The token is used only to create/update the deployment PR; `GITHUB_TOKEN` is used to publish the package. Each image embeds its UTC build timestamp and short commit SHA, displayed in the dashboard footer and returned by `GET /version`.
+Each image embeds its UTC build timestamp and short commit SHA, displayed in the dashboard footer and returned by `GET /version`.
 
 For initial setup:
 
 1. In the Argo CD UI, create a `mergecheck-bootstrap` Application with repository `https://github.com/amrmoustafa123/mergecheck.git`, revision `main`, path `deploy/argocd`, destination `https://kubernetes.default.svc`, and namespace `argocd`.
 2. Leave auto-sync off and sync the bootstrap Application to create the child `mergecheck` Application.
 3. Inspect the child Application's diff against the existing `mergecheck` resources and perform its first sync manually. Confirm the Ingress, ConfigMap, Deployment, Service, and `mergecheck-secrets` reference are correct.
-4. After the first sync is verified, enable auto-sync in Git by adding this under `spec.syncPolicy` in `deploy/argocd/mergecheck.yaml`, then sync the bootstrap Application again:
-
-   ```yaml
-   automated:
-     prune: false
-     selfHeal: true
-   ```
-
-Subsequent deployment PR merges will then be applied automatically without pruning resources.
+4. Sync the bootstrap Application once more to apply the child's auto-sync policy from `deploy/argocd/mergecheck.yaml`. Subsequent successful main builds promote the image automatically; Argo CD syncs it without pruning resources.
 
 ## Observability
 
@@ -204,8 +214,8 @@ See `.env.example` for every variable. The important ones: `DATABASE_URL`, `GITH
 - Node installs run with `--ignore-scripts`; packages that need native build steps may fail to install.
 - The dashboard polls rather than streaming.
 - Peak memory on Docker is sampled every 0.4 s; on Kubernetes it is read from the container's cgroup at exit when exposed (gVisor may not expose it).
+- Application load metrics require a repository load-test command to emit the `__MC_LOAD__` JSON marker; plain `curl`, HTTP status-only, or unstructured command output cannot prove or calculate request latency percentiles reliably.
 - No billing, usage limits per tenant, SSO beyond GitHub, or data-retention controls. Customer diffs go to Gemini, so a real offering needs a data-handling policy.
-- Reviews are not yet posted as inline line comments on the PR, only in the summary comment.
 
 ## Layout
 

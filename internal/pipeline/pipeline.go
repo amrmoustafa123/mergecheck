@@ -5,6 +5,8 @@ package pipeline
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -13,6 +15,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"math"
 	"mergecheck/internal/ai"
 	"mergecheck/internal/config"
 	"mergecheck/internal/github"
@@ -20,11 +23,43 @@ import (
 	"mergecheck/internal/sandbox"
 	"mergecheck/internal/scan"
 	"mergecheck/internal/store"
+	"sort"
 )
 
 var ErrNotAllowed = errors.New("repository is not in ALLOWED_REPOS")
 
 var stageNames = []string{"Fetch", "Scan", "Sandbox", "Load Test", "AI review", "Report"}
+
+const loadMetricsMarker = "__MC_LOAD__"
+
+type loadMetrics struct {
+	OK       bool    `json:"ok"`
+	Requests int64   `json:"requests"`
+	Errors   int64   `json:"errors"`
+	RPS      float64 `json:"rps"`
+	P50MS    int64   `json:"p50_ms"`
+	P95MS    int64   `json:"p95_ms"`
+	P99MS    int64   `json:"p99_ms"`
+	MaxMS    int64   `json:"max_ms"`
+}
+
+func parseLoadMetrics(output string) (loadMetrics, bool) {
+	var last loadMetrics
+	found := false
+	for _, line := range strings.Split(output, "\n") {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, loadMetricsMarker) {
+			continue
+		}
+		payload := strings.TrimSpace(strings.TrimPrefix(line, loadMetricsMarker))
+		var m loadMetrics
+		if json.Unmarshal([]byte(payload), &m) == nil && m.Requests >= 0 && m.Errors >= 0 && m.RPS >= 0 &&
+			m.P50MS >= 0 && m.P95MS >= 0 && m.P99MS >= 0 && m.MaxMS >= 0 {
+			last, found = m, true
+		}
+	}
+	return last, found
+}
 
 func newStages() []store.Stage {
 	st := make([]store.Stage, len(stageNames))
@@ -164,6 +199,30 @@ func short(s string) string {
 		return s[:7]
 	}
 	return s
+}
+
+func (p *Pipeline) historicalLatency(current *store.Review) LatencySummary {
+	scope := store.Scope{All: true}
+	if current.InstallationID != 0 {
+		scope = store.Scope{Installations: []int64{current.InstallationID}}
+	}
+	return summarizeLatency(current, p.Repo.List(5000, scope))
+}
+
+func summarizeLatency(current *store.Review, reviews []*store.Review) LatencySummary {
+	var durations []int64
+	for _, review := range reviews {
+		if review.ID != current.ID && review.Owner == current.Owner && review.Repo == current.Repo &&
+			review.Status == "done" && review.Metrics.TotalMS > 0 {
+			durations = append(durations, review.Metrics.TotalMS)
+		}
+	}
+	if len(durations) == 0 {
+		return LatencySummary{}
+	}
+	sort.Slice(durations, func(i, j int) bool { return durations[i] < durations[j] })
+	percentile := func(pct float64) int64 { return durations[int(math.Ceil(pct*float64(len(durations))))-1] }
+	return LatencySummary{Samples: len(durations), P95MS: percentile(0.95), P99MS: percentile(0.99)}
 }
 
 func (p *Pipeline) process(ctx context.Context, rv *store.Review, worker string) {
@@ -382,8 +441,10 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 		}
 		lists := [][]store.Finding{}
 		var notes []string
+		var scanResults []string
 		if p.Cfg.HasScanner("builtin") {
 			lists = append(lists, scan.Scan(files))
+			scanResults = append(scanResults, "built-in: completed")
 		}
 		type ext struct {
 			name, image, cmd string
@@ -397,14 +458,22 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 		if p.Cfg.HasScanner("semgrep") {
 			exts = append(exts, ext{"semgrep", p.Cfg.SemgrepImage, firstNonEmpty(p.Cfg.SemgrepCmd, scan.SemgrepCmd), true, scan.ParseSemgrep})
 		}
-		if len(exts) > 0 && p.SB != nil {
-			if s, err := getSession(); err != nil {
+		if len(exts) > 0 {
+			if p.SB == nil {
+				for _, scanner := range exts {
+					scanResults = append(scanResults, scanner.name+": skipped (sandbox disabled)")
+				}
+			} else if s, err := getSession(); err != nil {
 				notes = append(notes, "external scanners skipped: "+err.Error())
+				for _, scanner := range exts {
+					scanResults = append(scanResults, scanner.name+": failed")
+				}
 			} else {
 				for _, e := range exts {
 					res, err := s.Exec(ctx, sandbox.Step{Name: e.name, Image: e.image, Script: e.cmd, Network: e.network,
 						CaptureStdout: true, MemoryMB: p.Cfg.ScannerMemory, Timeout: 180 * time.Second, Workdir: ""})
 					if err != nil || res.TimedOut || (res.ExitCode != 0 && len(res.Stdout) == 0) {
+						scanResults = append(scanResults, e.name+": failed")
 						why := "failed"
 						if err != nil {
 							why = err.Error()
@@ -416,10 +485,12 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 					}
 					fs, err := e.parse(res.Stdout)
 					if err != nil {
+						scanResults = append(scanResults, e.name+": failed")
 						notes = append(notes, e.name+": "+err.Error())
 						continue
 					}
-					lists = append(lists, scan.OnChangedLines(fs, files))
+					scanResults = append(scanResults, e.name+": completed")
+					lists = append(lists, scan.DeclassifySyntheticSecrets(scan.OnChangedLines(fs, files), files))
 				}
 			}
 		}
@@ -428,7 +499,13 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 				findings = append(findings, f)
 			}
 		}
-		_ = p.Repo.Update(id, func(r *store.Review) { r.Findings = findings })
+		if len(scanResults) == 0 {
+			scanResults = append(scanResults, "none configured")
+		}
+		_ = p.Repo.Update(id, func(r *store.Review) {
+			r.Findings = findings
+			r.Metrics.SecurityScans = scanResults
+		})
 		detail := fmt.Sprintf("%d finding(s)", len(findings))
 		if len(notes) > 0 {
 			detail += "; " + strings.Join(notes, "; ")
@@ -475,7 +552,7 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 			timeout = rcfg.Test.Timeout
 		}
 		res, err := s.Exec(ctx, sandbox.Step{Name: "test", Image: proj.Image, Script: proj.Test, Workdir: rcfg.Test.Workdir,
-			Env: rcfg.Test.Env, TrackMem: true, Timeout: timeout})
+			Env: rcfg.Test.Env, TrackMem: true, TrackCPU: true, Timeout: timeout})
 		if err != nil {
 			setStatus("error")
 			return "failed", err.Error()
@@ -491,6 +568,7 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 		}
 		_ = p.Repo.Update(id, func(r *store.Review) {
 			r.Metrics.TestsStatus, r.Metrics.TestMS, r.Metrics.PeakMemMB = testsStatus, res.Duration.Milliseconds(), res.PeakMemMB
+			r.Metrics.CPUTimeMS, r.Metrics.CPUTracked = res.CPUTimeMS, res.CPUTracked
 			r.LogTail = tailStr(res.Output, 6000)
 		})
 		detail := fmt.Sprintf("%s in %s, peak %.0f MB", testsStatus, res.Duration.Round(100*time.Millisecond), res.PeakMemMB)
@@ -501,26 +579,56 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 	})
 
 	// 4. Load Test
+	loadStatus := "skipped"
 	step(3, func() (string, string) {
 		if rcfg.LoadTest.Command == "" {
+			_ = p.Repo.Update(id, func(r *store.Review) { r.Metrics.LoadStatus = "skipped" })
 			return "skipped", "no load_test command defined"
 		}
 		s, err := getSession()
 		if err != nil {
+			loadStatus = "failed"
+			_ = p.Repo.Update(id, func(r *store.Review) { r.Metrics.LoadStatus = loadStatus })
 			return "failed", err.Error()
 		}
 		t := rcfg.LoadTest.Timeout
 		if t == 0 {
 			t = 5 * time.Minute
 		}
-		out, err := s.Exec(ctx, sandbox.Step{Name: "load", Image: "alpine/curl", Script: rcfg.LoadTest.Command, Network: true, Timeout: t})
+		loadImage := rcfg.LoadTest.Image
+		if loadImage == "" {
+			loadImage = "alpine/curl"
+		}
+		out, err := s.Exec(ctx, sandbox.Step{Name: "load", Image: loadImage, Script: rcfg.LoadTest.Command, Network: true, Timeout: t})
 		if err != nil {
+			loadStatus = "failed"
+			_ = p.Repo.Update(id, func(r *store.Review) { r.Metrics.LoadStatus = loadStatus })
 			return "failed", err.Error()
 		}
-		if out.ExitCode != 0 {
+		if out.TimedOut {
+			loadStatus = "timeout"
+			_ = p.Repo.Update(id, func(r *store.Review) { r.Metrics.LoadStatus = loadStatus })
+			return "failed", "load test timed out"
+		}
+		metrics, structured := parseLoadMetrics(out.Output)
+		_ = p.Repo.Update(id, func(r *store.Review) {
+			r.Metrics.LoadMS = out.Duration.Milliseconds()
+			if structured {
+				r.Metrics.LoadRequests, r.Metrics.LoadErrors, r.Metrics.LoadRPS = metrics.Requests, metrics.Errors, metrics.RPS
+				r.Metrics.LoadP50MS, r.Metrics.LoadP95MS, r.Metrics.LoadP99MS, r.Metrics.LoadMaxMS = metrics.P50MS, metrics.P95MS, metrics.P99MS, metrics.MaxMS
+			}
+		})
+		if out.ExitCode != 0 || (structured && !metrics.OK) {
+			loadStatus = "failed"
+			_ = p.Repo.Update(id, func(r *store.Review) { r.Metrics.LoadStatus = loadStatus })
 			return "failed", fmt.Sprintf("exit code %d: %s", out.ExitCode, out.Output)
 		}
-		return "done", "passed"
+		loadStatus = "passed"
+		_ = p.Repo.Update(id, func(r *store.Review) { r.Metrics.LoadStatus = loadStatus })
+		if structured {
+			return "done", fmt.Sprintf("passed: %d requests, %d errors, %.1f req/s, p95 %s", metrics.Requests, metrics.Errors, metrics.RPS, fmtMS(metrics.P95MS))
+		}
+		return "done", "passed (no structured metrics emitted)"
 	})
 
 	// 5. AI review (optional).
@@ -555,6 +663,14 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 	}
 
 	verdict, reasons := Decide(findings, testsStatus, aiRes, rcfg.Scan.FailOn)
+	if loadStatus == "failed" || loadStatus == "timeout" {
+		verdict = "BLOCK"
+		if loadStatus == "timeout" {
+			reasons = append(reasons, "load test timed out")
+		} else {
+			reasons = append(reasons, "load test failed")
+		}
+	}
 	model, summary := "rules-only", ruleSummary(findings, testsStatus)
 	var comments []store.AIComment
 	if aiRes != nil {
@@ -575,9 +691,18 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 			return "skipped", "repo not covered by the GitHub App or ALLOWED_REPOS, nothing posted to GitHub"
 		}
 		cur, _ := p.Repo.Get(id)
-		url, err := gh.UpsertComment(ctx, rv.Owner, rv.Repo, rv.Number, RenderComment(cur, target))
+		url, err := gh.UpsertComment(ctx, rv.Owner, rv.Repo, rv.Number, RenderComment(cur, target, p.historicalLatency(cur)))
 		if err != nil {
 			return "failed", err.Error()
+		}
+		if suggestions := inlineSuggestions(cur, rcfg.Scan.FailOn); len(suggestions) > 0 {
+			if err := gh.UpsertReviewComments(ctx, rv.Owner, rv.Repo, rv.Number, github.ReviewRequest{
+				CommitID: rv.HeadSHA,
+				Event:    "COMMENT",
+				Comments: suggestions,
+			}); err != nil {
+				slog.Warn("could not post inline suggestions", "review", id, "err", err)
+			}
 		}
 		state, desc := "success", "Approved: no blocking issues found"
 		if verdict == "BLOCK" {
@@ -606,7 +731,7 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 
 func (p *Pipeline) finishSkipped(ctx context.Context, rv *store.Review, gh *github.Client, canWrite bool, start time.Time, why string) error {
 	var final *store.Review
-	_ = p.Repo.Update(rv.ID, func(r *store.Review) {
+	if err := p.Repo.Update(rv.ID, func(r *store.Review) {
 		for i := 1; i < len(r.Stages); i++ {
 			r.Stages[i].Status, r.Stages[i].Detail = "skipped", "not needed"
 		}
@@ -614,9 +739,11 @@ func (p *Pipeline) finishSkipped(ctx context.Context, rv *store.Review, gh *gith
 		r.Status, r.Verdict, r.Summary, r.FinishedAt = "done", "SKIP", why, &t
 		r.Metrics.TotalMS = time.Since(start).Milliseconds()
 		final = r
-	})
+	}); err != nil {
+		return err
+	}
 	if canWrite {
-		_ = gh.SetStatus(ctx, rv.Owner, rv.Repo, rv.HeadSHA, "success", "No relevant changes, review skipped", p.link(rv.ID))
+		_ = gh.SetStatus(ctx, rv.Owner, rv.Repo, rv.HeadSHA, "success", "Review skipped: "+why, p.link(rv.ID))
 	}
 	if final != nil && p.M != nil {
 		p.M.done(final)
@@ -684,7 +811,16 @@ func Decide(findings []store.Finding, tests string, res *ai.Result, failOn strin
 		reasons = append(reasons, "tests timed out")
 	}
 	if res != nil && res.Verdict == "BLOCK" {
-		reasons = append(reasons, "AI reviewer found a defect")
+		highConfidenceBlock := false
+		for _, comment := range res.Comments {
+			if comment.Blocking && comment.Confidence == "high" {
+				highConfidenceBlock = true
+				break
+			}
+		}
+		if highConfidenceBlock {
+			reasons = append(reasons, "AI reviewer found a defect")
+		}
 	}
 	if len(reasons) > 0 {
 		return "BLOCK", reasons
@@ -700,17 +836,67 @@ func ruleSummary(f []store.Finding, tests string) string {
 
 // grounded drops AI comments that point at files not in the diff.
 func grounded(in []store.AIComment, files []scan.FileDiff) []store.AIComment {
-	have := map[string]bool{}
+	added := map[string]map[int]string{}
 	for _, f := range files {
-		have[f.Path] = true
+		added[f.Path] = map[int]string{}
+		for _, line := range f.Added {
+			added[f.Path][line.Num] = line.Text
+		}
 	}
 	var out []store.AIComment
 	for _, c := range in {
-		if have[c.File] {
-			out = append(out, c)
+		lines, exists := added[c.File]
+		if !exists {
+			continue
 		}
+		original, changed := lines[c.Line]
+		if !changed {
+			c.Suggestion = ""
+		} else {
+			c.Suggestion = safeSuggestion(c.File, c.Line, original, c.Suggestion)
+		}
+		out = append(out, c)
 	}
 	return out
+}
+
+func safeSuggestion(path string, line int, original, suggestion string) string {
+	if strings.TrimSpace(suggestion) == "" || len(suggestion) > 2000 ||
+		strings.ContainsAny(suggestion, "\r\n") || strings.Contains(suggestion, "```") ||
+		strings.TrimSpace(suggestion) == strings.TrimSpace(original) {
+		return ""
+	}
+	findings := scan.Scan([]scan.FileDiff{{Path: path, Added: []scan.AddedLine{{Num: line, Text: suggestion}}}})
+	for _, finding := range findings {
+		if finding.Severity == "high" {
+			return ""
+		}
+	}
+	return strings.TrimRight(suggestion, " \t")
+}
+
+func inlineSuggestions(review *store.Review, failOn string) []github.InlineComment {
+	if review == nil || review.Verdict != "BLOCK" {
+		return nil
+	}
+	var comments []github.InlineComment
+	seen := map[string]bool{}
+	for _, comment := range review.AIComments {
+		blockingSeverity := comment.Severity == "high" || (failOn == "medium" && comment.Severity == "medium")
+		if (!comment.Blocking && !blockingSeverity) || comment.Suggestion == "" {
+			continue
+		}
+		key := fmt.Sprintf("%s:%d", comment.File, comment.Line)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		pathHash := sha256.Sum256([]byte(comment.File))
+		marker := fmt.Sprintf("<!-- mergecheck-suggestion:%s:%x:%d -->", review.HeadSHA, pathHash, comment.Line)
+		body := fmt.Sprintf("Potential fix for this blocking issue:\n\n```suggestion\n%s\n```\n\n%s", comment.Suggestion, marker)
+		comments = append(comments, github.InlineComment{Path: comment.File, Line: comment.Line, Side: "RIGHT", Body: body, Marker: "<!-- mergecheck-suggestion:"})
+	}
+	return comments
 }
 
 func tailStr(s string, n int) string {

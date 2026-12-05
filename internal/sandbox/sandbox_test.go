@@ -5,12 +5,40 @@ import (
 	"errors"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
 
 type fakeFS map[string]string // path -> contents; "" key lists root
+
+func TestDockerScriptQuotesWorkdir(t *testing.T) {
+	root := t.TempDir()
+	marker := filepath.Join(root, "injected")
+	workdir := "work'; touch injected; #"
+	cmd := exec.Command("sh", "-c", dockerExecScript(root, workdir, "true"))
+	cmd.Dir = root
+	_, _ = cmd.CombinedOutput()
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("workdir was interpreted as shell syntax")
+	} else if !os.IsNotExist(err) {
+		t.Fatalf("check injection marker: %v", err)
+	}
+}
+
+func TestK8sExecScriptQuotesWorkdir(t *testing.T) {
+	root := t.TempDir()
+	marker := filepath.Join(root, "injected")
+	cmd := exec.Command("sh", "-c", k8sExecScript(root, "work'; touch injected; #", "true"))
+	cmd.Dir = root
+	_, _ = cmd.CombinedOutput()
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("workdir was interpreted as shell syntax")
+	} else if !os.IsNotExist(err) {
+		t.Fatalf("check injection marker: %v", err)
+	}
+}
 
 func (f fakeFS) ListDir(_ context.Context, path string) ([]string, error) {
 	prefix := path
@@ -37,6 +65,16 @@ func TestParseMem(t *testing.T) {
 		if got := parseMem(in); math.Abs(got-want) > 0.01 {
 			t.Errorf("parseMem(%q)=%v want %v", in, got, want)
 		}
+	}
+}
+
+func TestParseCPUTime(t *testing.T) {
+	got, tracked, output := parseCPUTime("test output\n__MC_CPU_US__=2500000\n")
+	if !tracked || got != 2500 || output != "test output\n" {
+		t.Fatalf("CPU time parse = %d, %v, %q", got, tracked, output)
+	}
+	if got, tracked, output = parseCPUTime("test output\n"); tracked || got != 0 || output != "test output\n" {
+		t.Fatalf("missing CPU time marker = %d, %v, %q", got, tracked, output)
 	}
 }
 

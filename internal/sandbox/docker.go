@@ -168,7 +168,12 @@ func (d *Docker) run(ctx context.Context, dir string, st Step) (Result, error) {
 	if !st.Network {
 		args = append(args, "--network", "none")
 	}
-	script := "cd '/tmp/work/" + strings.Trim(st.Workdir, "/") + "' && " + st.Script
+	script := dockerExecScript("/tmp/work", st.Workdir, st.Script)
+	if st.TrackCPU {
+		before, after := cpuUsageFragments()
+		script = before + "mc_exit_trap() { mc_rc=$?; " + after + " exit \"$mc_rc\"; }; trap mc_exit_trap EXIT\n" +
+			"{\n" + script + "\n}; mc_rc=$?; trap - EXIT\n" + after + " exit \"$mc_rc\""
+	}
 	args = append(args, st.Image, "-c", script)
 	if out, err := d.docker(ctx, args...); err != nil {
 		return res, fmt.Errorf("docker create: %s", out)
@@ -224,6 +229,7 @@ func (d *Docker) run(ctx context.Context, dir string, st Step) (Result, error) {
 	close(done)
 	res.PeakMemMB = <-peak
 	res.Output, res.Stdout = string(tail.buf), head.buf
+	res.CPUTimeMS, res.CPUTracked, res.Output = parseCPUTime(res.Output)
 
 	var ee *exec.ExitError
 	switch {
@@ -240,6 +246,11 @@ func (d *Docker) run(ctx context.Context, dir string, st Step) (Result, error) {
 		}
 	}
 	return res, nil
+}
+
+func dockerExecScript(root, workdir, userScript string) string {
+	directory := root + "/" + strings.Trim(workdir, "/")
+	return "cd " + shellQuote(directory) + " && " + userScript
 }
 
 var memRe = regexp.MustCompile(`([\d.]+)\s*([A-Za-z]+)`)

@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
-	"database/sql"
 	"encoding/json"
 	"encoding/pem"
 	"io"
@@ -21,10 +20,9 @@ import (
 	"mergecheck/internal/ai"
 	"mergecheck/internal/config"
 	"mergecheck/internal/github"
+	"mergecheck/internal/pgtest"
 	"mergecheck/internal/sandbox"
 	"mergecheck/internal/store"
-
-	_ "github.com/lib/pq"
 )
 
 const diff = `diff --git a/app/config.py b/app/config.py
@@ -32,21 +30,21 @@ const diff = `diff --git a/app/config.py b/app/config.py
 +++ b/app/config.py
 @@ -1,2 +1,3 @@
  import os
-+AWS_KEY = "AKIAABCDEFGHIJKLMNOP"
++AWS_KEY = "AKIA` + `ABCDEFGHIJKLMNOP"
  x = 1
 `
 
 // testRepo uses Postgres when PG_TEST_DSN is set, otherwise the file store.
 func testRepo(t *testing.T) store.Repo {
+	t.Helper()
 	if dsn := os.Getenv("PG_TEST_DSN"); dsn != "" {
-		db, _ := sql.Open("postgres", dsn)
-		_, _ = db.Exec(`DROP TABLE IF EXISTS reviews, webhook_deliveries, audit_log, schema_migrations`)
-		db.Close()
-		r, err := store.OpenPG(dsn)
+		r, err := store.OpenPG(pgtest.SchemaDSN(t, dsn))
+		if r != nil {
+			t.Cleanup(func() { r.Close() })
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { r.Close() })
 		return r
 	}
 	r, err := store.Open(t.TempDir())
@@ -62,6 +60,7 @@ type harness struct {
 	srv       *httptest.Server
 	mu        sync.Mutex
 	posted    []string
+	reviews   []string
 	postAuth  []string
 	statuses  []string
 	cfgRefs   []string
@@ -155,13 +154,16 @@ func (h *harness) serve(w http.ResponseWriter, r *http.Request) {
 		h.posted = append(h.posted, string(body))
 		h.postAuth = append(h.postAuth, r.Header.Get("Authorization"))
 		w.Write([]byte(`{"html_url":"https://github.com/me/app/pull/7#issuecomment-1"}`))
+	case r.Method == "POST" && p == pr+"/reviews":
+		h.reviews = append(h.reviews, string(body))
+		w.Write([]byte(`{"id":123}`))
 	case r.Method == "POST" && strings.Contains(p, "/statuses/"):
 		h.statuses = append(h.statuses, string(body))
 		w.Write([]byte(`{}`))
 	case strings.HasPrefix(p, "/gemini/"):
 		reply, _ := json.Marshal(map[string]any{"verdict": "BLOCK", "summary": "Hardcoded AWS key.", "comments": []map[string]any{
-			{"file": "app/config.py", "line": 2, "severity": "high", "message": "Move the key to an environment variable."},
-			{"file": "not/in/diff.py", "line": 1, "severity": "low", "message": "hallucinated"}}})
+			{"file": "app/config.py", "line": 2, "severity": "high", "message": "Move the key to an environment variable.", "blocking": true, "confidence": "high", "suggestion": "AWS_KEY = os.getenv(\"AWS_KEY\")"},
+			{"file": "not/in/diff.py", "line": 1, "severity": "low", "message": "hallucinated", "blocking": false, "suggestion": "x = 1"}}})
 		out, _ := json.Marshal(map[string]any{"candidates": []any{map[string]any{"content": map[string]any{"parts": []any{map[string]string{"text": string(reply)}}}}}})
 		w.Write(out)
 	default:
@@ -180,6 +182,21 @@ func (h *harness) wait(id string) *store.Review {
 	r, _ := h.repo.Get(id)
 	h.t.Fatalf("review did not finish: %+v", r)
 	return nil
+}
+
+func (h *harness) waitForGitHub(t *testing.T, comments, statuses int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		h.mu.Lock()
+		done := len(h.posted) >= comments && len(h.statuses) >= statuses
+		h.mu.Unlock()
+		if done {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for GitHub effects: comments=%d statuses=%d", comments, statuses)
 }
 
 func (h *harness) submit(inst int64) *store.Review {
@@ -202,11 +219,28 @@ func TestEndToEndTokenMode(t *testing.T) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.posted) != 1 || !strings.Contains(h.posted[0], "MergeCheck: BLOCK") || strings.Contains(h.posted[0], "AKIAABCDEFGHIJKLMNOP") {
+	if len(h.posted) != 1 || !strings.Contains(h.posted[0], "MergeCheck: BLOCK") ||
+		strings.Contains(h.posted[0], "AKIA"+"ABCDEFGHIJKLMNOP") {
 		t.Errorf("bad PR comment (must be BLOCK and must not leak the key): %v", h.posted)
 	}
 	if len(h.statuses) != 2 || !strings.Contains(h.statuses[1], `"failure"`) {
 		t.Errorf("expected pending then failure status, got %v", h.statuses)
+	}
+	if len(h.reviews) != 1 {
+		t.Fatalf("expected one inline suggestion review, got %v", h.reviews)
+	}
+	var review github.ReviewRequest
+	if err := json.Unmarshal([]byte(h.reviews[0]), &review); err != nil {
+		t.Fatal(err)
+	}
+	if review.CommitID != got.HeadSHA || review.Event != "COMMENT" || len(review.Comments) != 1 {
+		t.Fatalf("unexpected inline review: %+v", review)
+	}
+	inline := review.Comments[0]
+	if inline.Path != "app/config.py" || inline.Line != 2 || inline.Side != "RIGHT" ||
+		!strings.Contains(inline.Body, "```suggestion\nAWS_KEY = os.getenv(\"AWS_KEY\")\n```") ||
+		strings.Contains(inline.Body, "AKIA"+"ABCDEFGHIJKLMNOP") {
+		t.Errorf("invalid or unsafe inline suggestion: %+v", inline)
 	}
 	if _, _, err := h.p.Submit(context.Background(), "other", "repo", 1, "t", 0); err != ErrNotAllowed {
 		t.Errorf("want ErrNotAllowed, got %v", err)
@@ -279,6 +313,7 @@ func TestMonorepoPathsSkipReview(t *testing.T) {
 	if got.Verdict != "SKIP" || got.Status != "done" {
 		t.Fatalf("irrelevant PR should be skipped: %+v", got)
 	}
+	h.waitForGitHub(t, 0, 2)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.posted) != 0 || len(h.statuses) != 2 || !strings.Contains(h.statuses[1], `"success"`) {
@@ -318,7 +353,7 @@ func TestSandboxScannersAndTests(t *testing.T) {
 			{"check_id":"a.b.eval-detected","path":"app/config.py","start":{"line":2},"extra":{"message":"eval","severity":"WARNING"}},
 			{"check_id":"a.b.old-issue","path":"app/config.py","start":{"line":1},"extra":{"message":"preexisting","severity":"ERROR"}}]}`)},
 		"setup": {},
-		"test":  {ExitCode: 1, PeakMemMB: 120, Duration: 3 * time.Second, Output: "FAIL: test_x"},
+		"test":  {ExitCode: 1, PeakMemMB: 120, CPUTimeMS: 1500, CPUTracked: true, Duration: 3 * time.Second, Output: "FAIL: test_x"},
 	}}
 	cfg := config.Config{AllowedRepos: []string{"me/*"}, Scanners: []string{"builtin", "gitleaks", "semgrep"},
 		Images: map[string]string{"go": "golang:1.27.1"}, SandboxTimeout: time.Minute, SetupTimeout: time.Minute}
@@ -326,8 +361,12 @@ func TestSandboxScannersAndTests(t *testing.T) {
 	h.rootFiles = []string{"go.mod", "main.go"}
 	got := h.wait(h.submit(0).ID)
 
-	if got.Verdict != "BLOCK" || got.Metrics.TestsStatus != "failed" || got.Metrics.PeakMemMB != 120 {
+	if got.Verdict != "BLOCK" || got.Metrics.TestsStatus != "failed" || got.Metrics.PeakMemMB != 120 ||
+		!got.Metrics.CPUTracked || got.Metrics.CPUTimeMS != 1500 {
 		t.Fatalf("%+v", got)
+	}
+	if strings.Join(got.Metrics.SecurityScans, ", ") != "built-in: completed, gitleaks: completed, semgrep: completed" {
+		t.Errorf("security scan statuses = %v", got.Metrics.SecurityScans)
 	}
 	var sources []string
 	for _, f := range got.Findings {
@@ -357,6 +396,9 @@ func TestSandboxScannersAndTests(t *testing.T) {
 	}
 	if byName["gitleaks"].Network || !byName["semgrep"].Network {
 		t.Errorf("gitleaks offline, semgrep needs rule download: %+v %+v", byName["gitleaks"], byName["semgrep"])
+	}
+	for i := 0; i < 100 && atomic.LoadInt32(&fb.closed) == 0; i++ {
+		time.Sleep(5 * time.Millisecond)
 	}
 	if atomic.LoadInt32(&fb.closed) != 1 {
 		t.Errorf("session must be closed exactly once, closed %d", fb.closed)

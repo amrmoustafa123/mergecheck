@@ -188,6 +188,124 @@ func (c *Client) UpsertComment(ctx context.Context, owner, repo string, num int,
 	return out.HTMLURL, nil
 }
 
+type InlineComment struct {
+	Path   string `json:"path"`
+	Line   int    `json:"line"`
+	Side   string `json:"side"`
+	Body   string `json:"body"`
+	Marker string `json:"-"`
+}
+
+type ReviewRequest struct {
+	CommitID string          `json:"commit_id"`
+	Body     string          `json:"body"`
+	Event    string          `json:"event"`
+	Comments []InlineComment `json:"comments"`
+}
+
+// CreateReview posts inline review comments on the pull request.
+func (c *Client) CreateReview(ctx context.Context, owner, repo string, num int, review ReviewRequest) error {
+	path := fmt.Sprintf("/repos/%s/%s/pulls/%d/reviews", owner, repo, num)
+	_, err := c.do(ctx, "POST", path, "", review)
+	return err
+}
+
+// UpsertReviewComments updates this bot's matching inline comments or creates a review for new ones.
+func (c *Client) UpsertReviewComments(ctx context.Context, owner, repo string, num int, review ReviewRequest) error {
+	type existingComment struct {
+		id   int64
+		body string
+	}
+	type commentKey struct {
+		marker string
+		path   string
+		line   int
+	}
+	existing := map[commentKey][]existingComment{}
+	seenExisting := map[commentKey]map[int64]bool{}
+	const maxPages = 100
+	for page := 1; page <= maxPages; page++ {
+		path := fmt.Sprintf("/repos/%s/%s/pulls/%d/comments?per_page=100&page=%d", owner, repo, num, page)
+		data, err := c.do(ctx, "GET", path, "", nil)
+		if err != nil {
+			return err
+		}
+		var list []struct {
+			ID           int64  `json:"id"`
+			Body         string `json:"body"`
+			Path         string `json:"path"`
+			Line         int    `json:"line"`
+			OriginalLine int    `json:"original_line"`
+			User         struct {
+				Type string `json:"type"`
+			} `json:"user"`
+		}
+		if err := json.Unmarshal(data, &list); err != nil {
+			return err
+		}
+		for _, current := range list {
+			if current.User.Type != "Bot" {
+				continue
+			}
+			for _, desired := range review.Comments {
+				line := current.Line
+				if line == 0 {
+					line = current.OriginalLine
+				}
+				key := commentKey{marker: desired.Marker, path: desired.Path, line: desired.Line}
+				if desired.Marker != "" && current.Path == desired.Path && line == desired.Line &&
+					strings.Contains(current.Body, desired.Marker) {
+					if seenExisting[key] == nil {
+						seenExisting[key] = map[int64]bool{}
+					}
+					if !seenExisting[key][current.ID] {
+						existing[key] = append(existing[key], existingComment{id: current.ID, body: current.Body})
+						seenExisting[key][current.ID] = true
+					}
+				}
+			}
+		}
+		if len(list) < 100 {
+			break
+		}
+		if page == maxPages {
+			return fmt.Errorf("pull request has too many review comments to safely upsert")
+		}
+	}
+
+	var newComments []InlineComment
+	seenDesired := map[commentKey]bool{}
+	for _, desired := range review.Comments {
+		if desired.Marker == "" {
+			newComments = append(newComments, desired)
+			continue
+		}
+		key := commentKey{marker: desired.Marker, path: desired.Path, line: desired.Line}
+		if seenDesired[key] {
+			continue
+		}
+		seenDesired[key] = true
+		currentComments := existing[key]
+		if len(currentComments) == 0 {
+			newComments = append(newComments, desired)
+			continue
+		}
+		for _, current := range currentComments {
+			if current.body != desired.Body {
+				path := fmt.Sprintf("/repos/%s/%s/pulls/comments/%d", owner, repo, current.id)
+				if _, err := c.do(ctx, "PATCH", path, "", map[string]string{"body": desired.Body}); err != nil {
+					return err
+				}
+			}
+		}
+	}
+	review.Comments = newComments
+	if len(newComments) == 0 && review.Body == "" && (review.Event == "" || review.Event == "COMMENT") {
+		return nil
+	}
+	return c.CreateReview(ctx, owner, repo, num, review)
+}
+
 // SetStatus sets the "mergecheck" commit status (pending|success|failure|error).
 func (c *Client) SetStatus(ctx context.Context, owner, repo, sha, state, desc, target string) error {
 	if len(desc) > 140 {

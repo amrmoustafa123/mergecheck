@@ -171,6 +171,73 @@ func isCode(path string) bool {
 	return false
 }
 
+func isSyntheticFixture(path string) bool {
+	p := strings.ToLower(strings.ReplaceAll(path, "\\", "/"))
+	return strings.HasSuffix(p, "_test.go") || strings.HasSuffix(p, "_test.js") || strings.HasSuffix(p, "_test.ts") ||
+		strings.Contains(p, "/testdata/") || strings.Contains(p, "/fixtures/")
+}
+
+var credentialPattern = regexp.MustCompile(`(?i)\b(?:AKIA|ASIA)[A-Z0-9]{16}\b|\bgh[pousr]_[A-Za-z0-9]{36,}\b`)
+
+func isSyntheticFixtureSecret(path, line string) bool {
+	if !isSyntheticFixture(path) {
+		return false
+	}
+	for _, value := range credentialPattern.FindAllString(line, -1) {
+		upper := strings.ToUpper(value)
+		for _, marker := range []string{"EXAMPLE", "PLACEHOLDER", "DUMMY", "FAKE", "TEST", "CHANGEME"} {
+			if strings.Contains(upper, marker) {
+				return true
+			}
+		}
+		payload := upper
+		if strings.HasPrefix(payload, "AKIA") || strings.HasPrefix(payload, "ASIA") {
+			payload = payload[4:]
+		} else if i := strings.IndexByte(payload, '_'); i >= 0 {
+			payload = payload[i+1:]
+		}
+		if hasObviousSequence(payload) {
+			return true
+		}
+	}
+	return false
+}
+
+func hasObviousSequence(s string) bool {
+	const sequenceLength = 8
+	for i := 0; i+sequenceLength <= len(s); i++ {
+		ascending, descending, repeated := true, true, true
+		for j := 1; j < sequenceLength; j++ {
+			ascending = ascending && s[i+j] == s[i]+byte(j)
+			descending = descending && s[i+j] == s[i]-byte(j)
+			repeated = repeated && s[i+j] == s[i]
+		}
+		if ascending || descending || repeated {
+			return true
+		}
+	}
+	return false
+}
+
+// DeclassifySyntheticSecrets downgrades only obvious placeholder credentials
+// in fixture files; realistic-looking credentials remain high severity.
+func DeclassifySyntheticSecrets(findings []store.Finding, files []FileDiff) []store.Finding {
+	lines := make(map[string]string)
+	for _, file := range files {
+		for _, line := range file.Added {
+			lines[fmt.Sprintf("%s:%d", file.Path, line.Num)] = line.Text
+		}
+	}
+	for i := range findings {
+		finding := &findings[i]
+		if finding.Severity == "high" && family(*finding) == "secret" &&
+			isSyntheticFixtureSecret(finding.File, lines[fmt.Sprintf("%s:%d", finding.File, finding.Line)]) {
+			finding.Severity = "low"
+		}
+	}
+	return findings
+}
+
 func isComment(line string) bool {
 	t := strings.TrimSpace(line)
 	return strings.HasPrefix(t, "#") || strings.HasPrefix(t, "//") || strings.HasPrefix(t, "/*") || strings.HasPrefix(t, "*")
@@ -210,7 +277,11 @@ func Scan(files []FileDiff) []store.Finding {
 				if m == "" || (r.skip != nil && r.skip(m)) {
 					continue
 				}
-				out = append(out, store.Finding{Rule: r.id, Source: "builtin", Severity: r.sev, File: f.Path, Line: l.Num,
+				severity := r.sev
+				if r.secret && isSyntheticFixtureSecret(f.Path, l.Text) {
+					severity = "low"
+				}
+				out = append(out, store.Finding{Rule: r.id, Source: "builtin", Severity: severity, File: f.Path, Line: l.Num,
 					Message: r.msg, Snippet: snippet(r, l.Text)})
 			}
 		}
