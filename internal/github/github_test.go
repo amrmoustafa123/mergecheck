@@ -39,7 +39,8 @@ func TestUpsertReviewCommentsUpdatesExistingBotSuggestion(t *testing.T) {
 			posted = append(posted, request)
 			for _, comment := range request.Comments {
 				existing = append(existing, map[string]any{
-					"id": 71, "body": comment.Body, "user": map[string]string{"type": "Bot"},
+					"id": 71, "body": comment.Body, "path": comment.Path, "line": comment.Line,
+					"user": map[string]string{"type": "Bot"},
 				})
 			}
 			_, _ = w.Write([]byte(`{"id":1}`))
@@ -85,7 +86,8 @@ func TestUpsertReviewCommentsSubmitsSummaryWithoutNewInlineComments(t *testing.T
 		switch {
 		case r.Method == "GET" && r.URL.Path == "/repos/o/r/pulls/4/comments":
 			_ = json.NewEncoder(w).Encode([]map[string]any{{
-				"id": 71, "body": "same suggestion\n" + marker, "user": map[string]string{"type": "Bot"},
+				"id": 71, "body": "same suggestion\n" + marker, "path": "a.go", "line": 3,
+				"user": map[string]string{"type": "Bot"},
 			}})
 		case r.Method == "POST" && r.URL.Path == "/repos/o/r/pulls/4/reviews":
 			var request ReviewRequest
@@ -129,8 +131,8 @@ func TestUpsertReviewCommentsPaginatesAndUpdatesDuplicateMarkers(t *testing.T) {
 			var comments []map[string]any
 			if r.URL.Query().Get("page") == "6" {
 				comments = []map[string]any{
-					{"id": 701, "body": "old\n" + marker, "user": map[string]string{"type": "Bot"}},
-					{"id": 702, "body": "older\n" + marker, "user": map[string]string{"type": "Bot"}},
+					{"id": 701, "body": "old\n" + marker, "path": "a.go", "line": 3, "user": map[string]string{"type": "Bot"}},
+					{"id": 702, "body": "older\n" + marker, "path": "a.go", "line": 3, "user": map[string]string{"type": "Bot"}},
 				}
 			} else {
 				for i := 0; i < 100; i++ {
@@ -162,5 +164,50 @@ func TestUpsertReviewCommentsPaginatesAndUpdatesDuplicateMarkers(t *testing.T) {
 	}
 	if getPages != 6 || patches != 2 || posts != 0 {
 		t.Fatalf("expected paginated duplicate updates without a new review, pages=%d patches=%d posts=%d", getPages, patches, posts)
+	}
+}
+
+func TestUpsertReviewCommentsDistinguishesSameMarkerByLocation(t *testing.T) {
+	const marker = "<!-- mergecheck-suggestion -->"
+	patched := map[string]string{}
+	reviewPosts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "GET" && r.URL.Path == "/repos/o/r/pulls/4/comments":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"id": 71, "body": "old first\n" + marker, "path": "a.go", "line": 3, "user": map[string]string{"type": "Bot"}},
+				{"id": 72, "body": "old second\n" + marker, "path": "b.go", "line": 7, "user": map[string]string{"type": "Bot"}},
+			})
+		case r.Method == "PATCH":
+			var update map[string]string
+			if err := json.NewDecoder(r.Body).Decode(&update); err != nil {
+				t.Errorf("decode update: %v", err)
+				w.WriteHeader(http.StatusBadRequest)
+				return
+			}
+			patched[r.URL.Path] = update["body"]
+			_, _ = w.Write([]byte(`{}`))
+		case r.Method == "POST" && r.URL.Path == "/repos/o/r/pulls/4/reviews":
+			reviewPosts++
+			_, _ = w.Write([]byte(`{"id":1}`))
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	client := New("token")
+	client.Base = srv.URL
+	request := ReviewRequest{Comments: []InlineComment{
+		{Path: "a.go", Line: 3, Marker: marker, Body: "new first\n" + marker},
+		{Path: "b.go", Line: 7, Marker: marker, Body: "new second\n" + marker},
+	}}
+	if err := client.UpsertReviewComments(context.Background(), "o", "r", 4, request); err != nil {
+		t.Fatal(err)
+	}
+	if reviewPosts != 0 || len(patched) != 2 ||
+		patched["/repos/o/r/pulls/comments/71"] != request.Comments[0].Body ||
+		patched["/repos/o/r/pulls/comments/72"] != request.Comments[1].Body {
+		t.Fatalf("same marker must update comments by location, posts=%d patches=%v", reviewPosts, patched)
 	}
 }

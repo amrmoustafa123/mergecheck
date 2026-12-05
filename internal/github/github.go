@@ -216,7 +216,13 @@ func (c *Client) UpsertReviewComments(ctx context.Context, owner, repo string, n
 		id   int64
 		body string
 	}
-	existing := map[string][]existingComment{}
+	type commentKey struct {
+		marker string
+		path   string
+		line   int
+	}
+	existing := map[commentKey][]existingComment{}
+	seenExisting := map[commentKey]map[int64]bool{}
 	const maxPages = 100
 	for page := 1; page <= maxPages; page++ {
 		path := fmt.Sprintf("/repos/%s/%s/pulls/%d/comments?per_page=100&page=%d", owner, repo, num, page)
@@ -225,9 +231,12 @@ func (c *Client) UpsertReviewComments(ctx context.Context, owner, repo string, n
 			return err
 		}
 		var list []struct {
-			ID   int64  `json:"id"`
-			Body string `json:"body"`
-			User struct {
+			ID           int64  `json:"id"`
+			Body         string `json:"body"`
+			Path         string `json:"path"`
+			Line         int    `json:"line"`
+			OriginalLine int    `json:"original_line"`
+			User         struct {
 				Type string `json:"type"`
 			} `json:"user"`
 		}
@@ -239,8 +248,20 @@ func (c *Client) UpsertReviewComments(ctx context.Context, owner, repo string, n
 				continue
 			}
 			for _, desired := range review.Comments {
-				if desired.Marker != "" && strings.Contains(current.Body, desired.Marker) {
-					existing[desired.Marker] = append(existing[desired.Marker], existingComment{id: current.ID, body: current.Body})
+				line := current.Line
+				if line == 0 {
+					line = current.OriginalLine
+				}
+				key := commentKey{marker: desired.Marker, path: desired.Path, line: desired.Line}
+				if desired.Marker != "" && current.Path == desired.Path && line == desired.Line &&
+					strings.Contains(current.Body, desired.Marker) {
+					if seenExisting[key] == nil {
+						seenExisting[key] = map[int64]bool{}
+					}
+					if !seenExisting[key][current.ID] {
+						existing[key] = append(existing[key], existingComment{id: current.ID, body: current.Body})
+						seenExisting[key][current.ID] = true
+					}
 				}
 			}
 		}
@@ -253,8 +274,18 @@ func (c *Client) UpsertReviewComments(ctx context.Context, owner, repo string, n
 	}
 
 	var newComments []InlineComment
+	seenDesired := map[commentKey]bool{}
 	for _, desired := range review.Comments {
-		currentComments := existing[desired.Marker]
+		if desired.Marker == "" {
+			newComments = append(newComments, desired)
+			continue
+		}
+		key := commentKey{marker: desired.Marker, path: desired.Path, line: desired.Line}
+		if seenDesired[key] {
+			continue
+		}
+		seenDesired[key] = true
+		currentComments := existing[key]
 		if len(currentComments) == 0 {
 			newComments = append(newComments, desired)
 			continue
