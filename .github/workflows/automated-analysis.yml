@@ -1,0 +1,36 @@
+name: Automated Analysis
+
+on:
+  workflow_dispatch:
+    inputs:
+      pr_number:
+        description: 'PR Number'
+        required: true
+      repo_name:
+        description: 'Source Repository'
+        required: true
+
+jobs:
+  run-all-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger Mergecheck Analysis
+        env:
+          WEBHOOK_SECRET: ${{ secrets.WEBHOOK_SECRET }}
+          # The URL of your mergecheck instance
+          MERGECHECK_URL: "https://mergecheck.amr.csproject.org/webhook/github"
+        run: |
+          # This simulates a standard GitHub Pull Request event payload
+          # We need to construct a payload that your server expects.
+          # Based on your Go code, it likely parses the PR number and repo name.
+          PAYLOAD=$(printf '{"action": "opened", "number": %s, "repository": {"full_name": "%s"}}' \
+            "${{ github.event.inputs.pr_number }}" \
+            "${{ github.event.inputs.repo_name }}")
+          
+          # Compute HMAC signature (if your server enforces it)
+          SIGNATURE=$(echo -n "$PAYLOAD" | openssl dgst -sha256 -hmac "$WEBHOOK_SECRET" -hex | sed 's/^.*= //')
+          
+          curl -v -X POST "$MERGECHECK_URL" \
+            -H "Content-Type: application/json" \
+            -H "X-Hub-Signature-256: sha256=$SIGNATURE" \
+            -d "$PAYLOAD"

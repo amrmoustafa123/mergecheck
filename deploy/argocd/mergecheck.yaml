@@ -1,0 +1,17 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: mergecheck
+  namespace: argocd
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/amrmoustafa123/mergecheck.git
+    targetRevision: main
+    path: deploy/k8s
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: mergecheck
+  syncPolicy:
+    syncOptions:
+      - CreateNamespace=false

@@ -17,7 +17,21 @@ MergeCheck reviews GitHub pull requests before they merge. For each PR it runs t
 
 Go, standard library plus one database driver. One binary.
 
-<!-- Add a screenshot after your first run: ![Dashboard](docs/dashboard.png) -->
+## Live dashboard
+
+<p align="center">
+  <img src="assets/demo/mergecheck-dashboard.png" alt="MergeCheck live dashboard showing review metrics, repositories, and history" width="100%" />
+</p>
+
+<p align="center">
+  <a href="assets/demo/mergecheck-walkthrough.mp4">
+    <img src="assets/demo/mergecheck-demo.gif" alt="Short MergeCheck dashboard walkthrough; open the MP4 video" width="100%" />
+  </a><br />
+  <a href="assets/demo/mergecheck-walkthrough.mp4"><strong>Watch the complete 4-minute walkthrough (MP4)</strong></a> ·
+  <a href="assets/demo/mergecheck-demo.mp4">8-second preview</a>
+</p>
+
+The full tour covers dashboard metrics, repository and history views, verdict filters and search, submitting a pull request, live pipeline progress, detailed results, and the admin audit log. Its recorded review ends **Blocked**: the sandbox test timed out, and the AI reviewer also reported a defect. The video shows those results rather than presenting the review as a pass.
 
 ```mermaid
 flowchart LR
@@ -78,7 +92,7 @@ Known limits: containers share the host kernel unless you use gVisor. The Docker
 
 ## Run it locally
 
-Requirements: Go 1.22+. Docker is only needed for the Docker sandbox.
+Requirements: Go 1.27.1+. Docker is only needed for the Docker sandbox.
 
 ```bash
 cp .env.example .env
@@ -132,10 +146,32 @@ A PR that touches none of `paths` is marked **Skipped** and gets a passing statu
 
 Manifests in `deploy/k8s/`: namespaces (sandbox namespace enforces Pod Security `restricted`), gVisor RuntimeClass, least-privilege RBAC, NetworkPolicies, quota, secret template, and the Deployment, Service and Ingress. Apply in order, set `SANDBOX=kubernetes` and `K8S_RUNTIME_CLASS=gvisor`, and use Postgres (`DATABASE_URL`) so replicas share the queue. You need a CNI that enforces NetworkPolicy and nodes with gVisor (or leave the runtime class empty and accept the shared-kernel risk).
 
+Production uses Argo CD and the Kustomize overlay in `deploy/k8s/`. The overlay sets the public URL and admin login and references the existing `mergecheck-secrets` Secret; it does not create or replace that Secret. The namespace must already exist, and the cluster must be able to pull the GHCR package.
+
+The `Build MergeCheck and propose deployment` workflow builds and publishes both an immutable commit-tagged image and `latest` to GHCR. It then opens or updates a deployment PR that changes only the production image tag. Merge the PR to promote the image; Argo CD reads the desired state from this repository. No `KUBECONFIG` secret or direct cluster access is used by GitHub Actions.
+
+Configure the repository Actions secret `GITOPS_PR_TOKEN` with a fine-grained PAT that has **Contents: read and write** and **Pull requests: read and write** access to this repository. The token is used only to create/update the deployment PR; `GITHUB_TOKEN` is used to publish the package. Each image embeds its UTC build timestamp and short commit SHA, displayed in the dashboard footer and returned by `GET /version`.
+
+For initial setup:
+
+1. In the Argo CD UI, create a `mergecheck-bootstrap` Application with repository `https://github.com/amrmoustafa123/mergecheck.git`, revision `main`, path `deploy/argocd`, destination `https://kubernetes.default.svc`, and namespace `argocd`.
+2. Leave auto-sync off and sync the bootstrap Application to create the child `mergecheck` Application.
+3. Inspect the child Application's diff against the existing `mergecheck` resources and perform its first sync manually. Confirm the Ingress, ConfigMap, Deployment, Service, and `mergecheck-secrets` reference are correct.
+4. After the first sync is verified, enable auto-sync in Git by adding this under `spec.syncPolicy` in `deploy/argocd/mergecheck.yaml`, then sync the bootstrap Application again:
+
+   ```yaml
+   automated:
+     prune: false
+     selfHeal: true
+   ```
+
+Subsequent deployment PR merges will then be applied automatically without pruning resources.
+
 ## Observability
 
 - `GET /metrics` with `Authorization: Bearer $METRICS_TOKEN`: reviews by outcome, end-to-end and per-stage durations, test results, findings by severity and scanner, retries, queue depth, running reviews, webhook outcomes.
 - `LOG_FORMAT=json` for structured logs. `/healthz` (liveness), `/readyz` (database reachable).
+- `GET /version`: deployed image build timestamp (`built_at`) and short Git commit (`commit`).
 - Alert rules in `deploy/prometheus/alerts.yml`: queue backlog, error rate, slow reviews, retries, webhook signature failures, instance down.
 
 ## Evaluation
