@@ -40,6 +40,16 @@ func TestParseMem(t *testing.T) {
 	}
 }
 
+func TestParseCPUTime(t *testing.T) {
+	got, tracked, output := parseCPUTime("test output\n__MC_CPU_US__=2500000\n")
+	if !tracked || got != 2500 || output != "test output\n" {
+		t.Fatalf("CPU time parse = %d, %v, %q", got, tracked, output)
+	}
+	if got, tracked, output = parseCPUTime("test output\n"); tracked || got != 0 || output != "test output\n" {
+		t.Fatalf("missing CPU time marker = %d, %v, %q", got, tracked, output)
+	}
+}
+
 func TestDetect(t *testing.T) {
 	imgs := map[string]string{"go": "g", "node": "n", "python": "p"}
 	ctx := context.Background()
