@@ -290,6 +290,15 @@ func TestMetricsAndHealth(t *testing.T) {
 	}
 }
 
+func TestHealthJSON(t *testing.T) {
+	srv, _, _ := newServer(t, nil)
+	res, err := http.Get(srv.URL + "/healthz/json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200, got %d", res.StatusCode)
 func TestVersion(t *testing.T) {
 	srv, _, _ := newServer(t, func(c *config.Config) {
 		c.BuildTime = "2026-12-03T03:00:00Z"

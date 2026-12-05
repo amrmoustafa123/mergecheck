@@ -47,6 +47,7 @@ func New(cfg config.Config, repo store.Repo, p *pipeline.Pipeline, reg *metrics.
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.index)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
+	mux.HandleFunc("GET /healthz/json", s.healthJSON)
 	mux.HandleFunc("GET /version", s.version)
 	mux.HandleFunc("GET /readyz", s.ready)
 	mux.HandleFunc("GET /metrics", s.metrics)
@@ -369,5 +370,13 @@ func logging(next http.Handler) http.Handler {
 			return
 		}
 		slog.Info("http", "method", r.Method, "path", r.URL.Path, "status", sw.code, "ms", time.Since(start).Milliseconds())
+	})
+}
+
+func (s *Server) healthJSON(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":  "ok",
+		"backend": s.cfg.Backend,
+		"workers": s.cfg.Workers,
 	})
 }
