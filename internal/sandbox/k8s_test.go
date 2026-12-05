@@ -111,7 +111,7 @@ func TestK8sSessionAndJobHardening(t *testing.T) {
 	if dig(f.jobs[0], "metadata", "labels", "mergecheck.dev/phase") != "setup" {
 		t.Fatal("clone job must be in the setup phase (internet egress)")
 	}
-	res, err := sess.Exec(ctx, Step{Image: "golang:1.22", Script: "go test ./...", Workdir: "svc", Timeout: 60 * time.Second, TrackMem: true})
+	res, err := sess.Exec(ctx, Step{Image: "golang:1.27.1", Script: "go test ./...", Workdir: "svc", Timeout: 60 * time.Second, TrackMem: true})
 	if err != nil || res.ExitCode != 0 || res.TimedOut {
 		t.Fatalf("exec: %+v %v", res, err)
 	}

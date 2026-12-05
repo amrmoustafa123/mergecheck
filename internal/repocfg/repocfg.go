@@ -12,6 +12,11 @@ import (
 	"time"
 )
 
+type LoadTest struct {
+	Command string
+	Timeout time.Duration
+}
+
 type Config struct {
 	Version int
 	Test    struct {
@@ -22,7 +27,8 @@ type Config struct {
 		Timeout time.Duration
 		Env     map[string]string
 	}
-	Scan struct {
+	LoadTest LoadTest
+	Scan     struct {
 		FailOn      string // "high" (default) or "medium"
 		Disable     []string
 		IgnorePaths []string
@@ -259,7 +265,7 @@ func Parse(src []byte) (*Config, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := known(raw, "the top level", "version", "test", "scan", "paths"); err != nil {
+	if err := known(raw, "the top level", "version", "test", "load_test", "scan", "paths"); err != nil {
 		return nil, err
 	}
 	c := Default()
@@ -296,6 +302,21 @@ func Parse(src []byte) (*Config, error) {
 		}
 	} else if raw["test"] != nil && raw["test"] != "" {
 		return nil, fmt.Errorf("test must be a mapping")
+	}
+	if l, ok := raw["load_test"].(map[string]any); ok {
+		if err := known(l, "load_test", "command", "timeout"); err != nil {
+			return nil, err
+		}
+		c.LoadTest.Command, _ = str(l, "command", "load_test.")
+		if ts, _ := str(l, "timeout", "load_test."); ts != "" {
+			d, err := time.ParseDuration(ts)
+			if err != nil || d <= 0 || d > maxTimer {
+				return nil, fmt.Errorf("load_test.timeout must be a duration between 1s and %s", maxTimer)
+			}
+			c.LoadTest.Timeout = d
+		}
+	} else if raw["load_test"] != nil && raw["load_test"] != "" {
+		return nil, fmt.Errorf("load_test must be a mapping")
 	}
 	if s, ok := raw["scan"].(map[string]any); ok {
 		if err := known(s, "scan", "fail_on", "disable", "ignore_paths"); err != nil {

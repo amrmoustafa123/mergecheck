@@ -42,6 +42,7 @@ button.primary:disabled{opacity:.55;cursor:default}
 h2{font-size:16px;font-weight:600;margin:32px 0 12px;display:flex;align-items:baseline;gap:10px;letter-spacing:-.01em}
 h2 small{font-size:13px;font-weight:400;color:var(--mute)}
 .empty{padding:24px;border:1px dashed var(--line);border-radius:12px;color:var(--mute);background:color-mix(in srgb,var(--card) 50%,transparent)}
+.build-info{margin-top:28px;padding-top:14px;border-top:1px solid var(--line);font-size:12px;color:var(--mute);text-align:right}
 .live{display:grid;gap:12px}
 .run{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:4px 12px 12px 4px;padding:16px 18px;cursor:pointer;box-shadow:0 2px 10px rgba(8,14,26,.04);transition:border-color .15s,transform .15s}
 .run:hover{border-color:var(--accent);transform:translateY(-1px)}
@@ -96,7 +97,7 @@ td .t{font-weight:500}
 .item{padding:9px 0;border-bottom:1px solid var(--line);font-size:14px}
 .item:last-child{border-bottom:0}
 .item code{background:var(--code);padding:1px 6px;border-radius:4px;font:12.5px var(--mono)}
-pre{background:var(--code);border-radius:8px;padding:12px;overflow:auto;max-height:300px;font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break-word;margin:0}
+pre{background:var(--code);border-left:4px solid var(--accent);border-radius:8px;padding:12px;overflow:auto;max-height:300px;font:12px/1.5 var(--mono);white-space:pre-wrap;word-break:break-word;margin:0}
 #who{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px;color:var(--mute)}
 #who button,.nav-btn{display:inline-flex;align-items:center;gap:7px;border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:8px;padding:7px 13px;font-size:13px;font-weight:500;text-decoration:none;cursor:pointer;transition:border-color .15s,background .15s,transform .1s;box-shadow:0 1px 3px rgba(8,14,26,.04)}
 #who button:hover,.nav-btn:hover{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,var(--card));transform:translateY(-1px)}
@@ -150,6 +151,7 @@ pre{background:var(--code);border-radius:8px;padding:12px;overflow:auto;max-heig
   <tbody id="rows"></tbody>
 </table>
 </div>
+<footer class="build-info" id="build-info" aria-live="polite">Loading build info…</footer>
 </div>
 
 <div id="gate" hidden><div><h2>MergeCheck</h2><p>Sign in with GitHub to see reviews for the organizations where MergeCheck is installed.</p><a href="/auth/login">Sign in with GitHub</a></div></div>
@@ -220,6 +222,7 @@ function drawer(){
   if(!selected||!r){d.classList.remove('on');$('#veil').classList.remove('on');lastDrawer='';return}
   const m=r.metrics;
   const html=`<button class="close" id="x">Close</button>${pill(r)} ${r.ai_model?`<span class="meta" style="display:inline">${esc(r.ai_model)}</span>`:''}
+  ${r.status==='done' && r.verdict !== 'SKIP' && (!r.ai_model || r.ai_model === 'rules-only') ? `<button class="primary" style="margin-left:10px" id="retryAi">Retry AI Review</button>` : ''}
   <h3>${esc(r.title)}</h3>${meta(r)}
   <p><a href="${esc(r.url)}" target="_blank" rel="noopener">Open pull request</a>${r.comment_url?` &nbsp; <a href="${esc(r.comment_url)}" target="_blank" rel="noopener">MergeCheck comment on GitHub</a>`:''}</p>
   ${r.error?`<p class="sev-high">${esc(r.error)}</p>`:''}
@@ -229,13 +232,14 @@ function drawer(){
   <h4>Pipeline</h4><ul class="tl">${r.stages.map(s=>`<li><span class="dot ${s.status}"></span><span>${esc(s.name)}</span><span class="meta">${s.status==='pending'?'waiting':s.status==='skipped'?'skipped':esc(fmtMS(s.duration_ms))}</span>${s.detail?`<span class="d">${esc(s.detail)}</span>`:''}</li>`).join('')}</ul>
   <h4>Measurements</h4><div class="kv">
     <div><span>Tests</span>${esc(testText(r))}</div><div><span>Peak memory (sampled)</span>${m.peak_mem_mb?m.peak_mem_mb.toFixed(0)+' MB':'–'}</div>
-    <div><span>Diff</span>${m.files_changed} files, +${m.additions} −${m.deletions}</div><div><span>Test command</span><span class="mono" style="display:inline;color:inherit">${esc(m.test_command||'–')}</span></div></div>
+    <div><span>Diff</span>${m.files_changed} files, <span style="color:var(--ok)">+${m.additions}</span> <span style="color:var(--bad)">-${m.deletions}</span></div><div><span>Test command</span><span class="mono" style="display:inline;color:inherit">${esc(m.test_command||'–')}</span></div></div>
   ${(r.findings||[]).length?`<h4>Static findings (${r.findings.length})</h4>${r.findings.map(f=>`<div class="item"><span class="sev-${f.severity}">${esc(f.severity)}</span> <code>${esc(f.file)}:${f.line}</code> ${esc(f.message)}${f.source&&f.source!=='builtin'?` <span class="meta" style="display:inline">(${esc(f.source)})</span>`:''}${f.snippet?`<br><span class="mono" style="color:var(--mute)">${esc(f.snippet)}</span>`:''}</div>`).join('')}`:''}
   ${(r.ai_comments||[]).length?`<h4>Reviewer comments (${r.ai_comments.length})</h4>${r.ai_comments.map(c=>`<div class="item"><span class="sev-${c.severity}">${esc(c.severity)}</span> <code>${esc(c.file)}:${c.line}</code> ${esc(c.message)}</div>`).join('')}`:''}
-  ${r.log_tail?`<h4>Sandbox output</h4><pre>${esc(r.log_tail)}</pre>`:''}`;
-  if(html!==lastDrawer){const keep=d.scrollTop;d.innerHTML=html;d.scrollTop=keep;lastDrawer=html;$('#x').onclick=close}
+  ${r.log_tail?`<h4>Sandbox Test Results Output</h4><pre>${esc(r.log_tail)}</pre>`:''}`;
+  if(html!==lastDrawer){const keep=d.scrollTop;d.innerHTML=html;d.scrollTop=keep;lastDrawer=html;$('#x').onclick=close;if($('#retryAi'))$('#retryAi').onclick=retryAI}
   d.classList.add('on');$('#veil').classList.add('on');
 }
+function retryAI(){const id=detail.id;fetch('/api/reviews/'+id+'/retry-ai',{method:'POST'}).then(r=>{if(r.ok){close();setTimeout(refresh,500)}})}
 function open_(id){if(id==='audit')return;selected=id;history.replaceState(null,'','#'+id);detail=reviews.find(r=>r.id===id)||null;lastDrawer='';drawer();api('/api/reviews/'+id).then(x=>x.json()).then(r=>{detail=r;drawer()})}
 async function openAudit(){selected='audit';history.replaceState(null,'','#audit');lastDrawer='';detail=null;const r=await api('/api/audit');detail={audit:(await r.json()).entries||[]};drawer()}
 function close(){selected='';history.replaceState(null,'',location.pathname);detail=null;drawer()}
@@ -266,6 +270,15 @@ function renderWho(){
   if($('#aud'))$('#aud').onclick=openAudit;
   if($('#out'))$('#out').onclick=async()=>{await fetch('/auth/logout',{method:'POST'});location.reload()};
 }
+async function loadBuildInfo(){
+  const r=await fetch('/version');
+  if(!r.ok)throw new Error('Build info request failed');
+  const info=await r.json(),parts=[];
+  if(info.built_at)parts.push(`Last built at ${info.built_at}`);
+  if(info.commit)parts.push(`Running commit ${info.commit}`);
+  $('#build-info').textContent=parts.join(' · ')||'Build info unavailable';
+}
+loadBuildInfo().catch(()=>{$('#build-info').textContent='Build info unavailable'});
 async function init(){
   try{me=await (await fetch('/api/me')).json()}catch(e){me={}}
   if(!me.authenticated){gate();return}

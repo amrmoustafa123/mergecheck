@@ -1,0 +1,12 @@
+#!/bin/bash
+./scripts/check-all.sh
+if [ $? -ne 0 ]; then exit 1; fi
+
+# Validate commits being pushed
+for commit in $(git rev-list @{u}..HEAD); do
+    ./scripts/validate-conventional-commit.sh "$commit"
+    if [ $? -ne 0 ]; then
+        echo "Conventional commit validation failed for commit $commit"
+        exit 1
+    fi
+done

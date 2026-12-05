@@ -1,0 +1,87 @@
+name: Build MergeCheck and propose deployment
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - deploy/argocd/**
+      - deploy/k8s/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+  pull-requests: write
+
+concurrency:
+  group: mergecheck-image-update
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set build metadata
+        id: metadata
+        run: |
+          echo "built_at=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
+          echo "commit=$(git rev-parse --short=7 "$GITHUB_SHA")" >> "$GITHUB_OUTPUT"
+
+      - name: Verify GitOps PR token is configured
+        env:
+          GITOPS_PR_TOKEN: ${{ secrets.GITOPS_PR_TOKEN }}
+        run: |
+          if [ -z "$GITOPS_PR_TOKEN" ]; then
+            echo "::error::Repository secret GITOPS_PR_TOKEN is required to open deployment PRs."
+            exit 1
+          fi
+
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push image
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          push: true
+          tags: |
+            ghcr.io/${{ github.repository }}:${{ github.sha }}
+            ghcr.io/${{ github.repository }}:latest
+          build-args: |
+            BUILD_TIME=${{ steps.metadata.outputs.built_at }}
+            GIT_COMMIT=${{ steps.metadata.outputs.commit }}
+
+      - name: Set up kubectl for local manifest rendering
+        uses: azure/setup-kubectl@v4
+        with:
+          version: v1.31.4
+
+      - name: Set production image tag and validate manifests
+        env:
+          IMAGE_TAG: ${{ github.ref_name }}
+        run: |
+          sed -i "s/^  newTag: .*/  newTag: ${IMAGE_TAG}/" deploy/k8s/kustomization.yaml
+          kubectl kustomize deploy/k8s >/dev/null
+
+      - name: Create deployment pull request
+        uses: peter-evans/create-pull-request@v7
+        with:
+          token: ${{ secrets.GITOPS_PR_TOKEN }}
+          commit-message: "chore(deploy): update MergeCheck image"
+          title: "Deploy MergeCheck ${{ steps.metadata.outputs.commit }}"
+          body: |
+            Promotes the image built from `${{ github.sha }}` to production.
+
+            Merge this PR to update the desired image tag. Argo CD reconciles the
+            production manifests from `deploy/k8s`.
+          branch: automation/mergecheck-image
+          delete-branch: true
+          add-paths: deploy/k8s/kustomization.yaml
