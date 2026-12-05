@@ -19,6 +19,16 @@ func fmtMS(ms int64) string {
 
 func md(s string) string { return strings.NewReplacer("|", "\\|", "\n", " ", "`", "'").Replace(s) }
 
+func RenderStartedComment(dashboard string) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\n## ⏳ MergeCheck review started\n\nMergeCheck picked up this pull request and started a review.", github.Marker)
+	if dashboard != "" {
+		fmt.Fprintf(&b, "\n\n[View job progress](%s)", dashboard)
+	}
+	b.WriteByte('\n')
+	return b.String()
+}
+
 // RenderComment builds the Markdown report posted on the pull request.
 func RenderComment(r *store.Review, dashboard string) string {
 	var b strings.Builder

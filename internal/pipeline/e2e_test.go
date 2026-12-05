@@ -202,7 +202,8 @@ func TestEndToEndTokenMode(t *testing.T) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.posted) != 1 || !strings.Contains(h.posted[0], "MergeCheck: BLOCK") || strings.Contains(h.posted[0], "AKIAABCDEFGHIJKLMNOP") {
+	if len(h.posted) != 2 || !strings.Contains(h.posted[0], "[View job progress](http://dash/#"+got.ID+")") ||
+		!strings.Contains(h.posted[1], "MergeCheck: BLOCK") || strings.Contains(h.posted[1], "AKIAABCDEFGHIJKLMNOP") {
 		t.Errorf("bad PR comment (must be BLOCK and must not leak the key): %v", h.posted)
 	}
 	if len(h.statuses) != 2 || !strings.Contains(h.statuses[1], `"failure"`) {
@@ -229,7 +230,7 @@ func TestGitHubAppUsesInstallationToken(t *testing.T) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.postAuth) != 1 || h.postAuth[0] != "Bearer ghs_inst" {
+	if len(h.postAuth) != 2 || h.postAuth[0] != "Bearer ghs_inst" || h.postAuth[1] != "Bearer ghs_inst" {
 		t.Errorf("comment must use the installation token, got %v", h.postAuth)
 	}
 	if h.minted != 1 {
@@ -281,8 +282,9 @@ func TestMonorepoPathsSkipReview(t *testing.T) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.posted) != 0 || len(h.statuses) != 2 || !strings.Contains(h.statuses[1], `"success"`) {
-		t.Errorf("skip should post no comment and a success status: posted=%v statuses=%v", h.posted, h.statuses)
+	if len(h.posted) != 2 || !strings.Contains(h.posted[0], "MergeCheck review started") ||
+		!strings.Contains(h.posted[1], "MergeCheck: SKIP") || len(h.statuses) != 2 || !strings.Contains(h.statuses[1], `"success"`) {
+		t.Errorf("skip should replace the progress comment with a result and set success: posted=%v statuses=%v", h.posted, h.statuses)
 	}
 }
 
