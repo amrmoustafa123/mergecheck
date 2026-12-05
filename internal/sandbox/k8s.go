@@ -215,7 +215,7 @@ func (s *k8sSession) labels(phase string) map[string]string {
 func (s *k8sSession) Exec(ctx context.Context, st Step) (Result, error) {
 	script := "cd '" + workDir + "/" + strings.Trim(st.Workdir, "/") + "' && ( " + st.Script + " )"
 	return s.job(ctx, jobSpec{image: st.Image, script: script, env: mapOf(baseEnv(workDir, st.Env)),
-		network: st.Network, timeout: st.Timeout, memoryMB: st.MemoryMB, capture: st.CaptureStdout, wrap: true})
+		network: st.Network, timeout: st.Timeout, memoryMB: st.MemoryMB, capture: st.CaptureStdout, trackCPU: st.TrackCPU, wrap: true})
 }
 
 func mapOf(kv []string) map[string]string {
@@ -235,6 +235,7 @@ type jobSpec struct {
 	timeout       time.Duration
 	memoryMB      int
 	capture       bool // keep stdout separate from stderr
+	trackCPU      bool
 	wrap          bool // append peak-memory and stdout markers
 }
 
@@ -253,17 +254,21 @@ func (s *k8sSession) job(ctx context.Context, js jobSpec) (Result, error) {
 	}
 	script := js.script
 	if js.wrap {
-		if js.capture {
-			script = "{ " + script + " ; } >/tmp/mc.out 2>/tmp/mc.err; rc=$?; echo __MC_OUT_BEGIN__; cat /tmp/mc.out; echo __MC_OUT_END__; tail -c 20000 /tmp/mc.err >&2"
-		} else {
-			script += " 2>&1"
-		}
 		peak := `echo "__MC_PEAK__=$(cat /sys/fs/cgroup/memory.peak 2>/dev/null || cat /sys/fs/cgroup/memory/memory.max_usage_in_bytes 2>/dev/null || echo 0)" >&2`
-		if js.capture {
-			script += "; " + peak + "; exit $rc"
-		} else {
-			script = "{ " + script + " ; }; rc=$?; " + peak + "; exit $rc"
+		cpuBefore, cpuAfter := "", ""
+		if js.trackCPU {
+			cpuBefore, cpuAfter = cpuUsageFragments()
 		}
+		if js.capture {
+			script = cpuBefore + "{ " + script + " ; } >/tmp/mc.out 2>/tmp/mc.err; rc=$?; echo __MC_OUT_BEGIN__; cat /tmp/mc.out; echo __MC_OUT_END__; tail -c 20000 /tmp/mc.err >&2"
+		} else {
+			script = cpuBefore + "{ " + script + " 2>&1; }; rc=$?"
+		}
+		script += "; " + peak
+		if js.trackCPU {
+			script += "; " + cpuAfter
+		}
+		script += " exit $rc"
 	}
 	mem := js.memoryMB
 	if mem == 0 {
@@ -375,6 +380,7 @@ func (s *k8sSession) job(ctx context.Context, js jobSpec) (Result, error) {
 		return res, err
 	}
 	text := string(logs)
+	res.CPUTimeMS, res.CPUTracked, text = parseCPUTime(text)
 	if m := peakRe.FindStringSubmatch(text); m != nil {
 		bytesPeak, _ := strconv.ParseFloat(m[1], 64)
 		res.PeakMemMB = bytesPeak / (1 << 20)
