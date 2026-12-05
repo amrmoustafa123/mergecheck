@@ -42,8 +42,9 @@ func ParseGitleaks(b []byte) ([]store.Finding, error) {
 	}
 	var out []store.Finding
 	for _, l := range leaks {
+		path := relPath(l.File)
 		out = append(out, store.Finding{Rule: "gitleaks:" + l.RuleID, Source: "gitleaks", Severity: "high",
-			File: relPath(l.File), Line: l.StartLine, Message: l.Description + " (value redacted)"})
+			File: path, Line: l.StartLine, Message: l.Description + " (value redacted)"})
 	}
 	return out, nil
 }

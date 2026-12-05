@@ -493,7 +493,7 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 						continue
 					}
 					scanResults = append(scanResults, e.name+": completed")
-					lists = append(lists, scan.OnChangedLines(fs, files))
+					lists = append(lists, scan.DeclassifySyntheticSecrets(scan.OnChangedLines(fs, files), files))
 				}
 			}
 		}

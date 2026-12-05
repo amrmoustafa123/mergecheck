@@ -9,6 +9,24 @@ const semgrepJSON = `{"results":[
  {"check_id":"python.lang.security.audit.eval-detected.eval-detected","path":"app/util.py","start":{"line":7},"extra":{"message":"Detected eval(). This is dangerous.\nMore text","severity":"WARNING"}},
  {"check_id":"python.flask.security.injection.sql.sql-injection","path":"app/db.py","start":{"line":3},"extra":{"message":"SQL injection","severity":"ERROR"}}],"errors":[]}`
 
+func TestParseGitleaksSyntheticFixtureIsLowSeverity(t *testing.T) {
+	got, err := ParseGitleaks([]byte(`[{"RuleID":"aws-access-token","Description":"AWS Access Key","File":"/tmp/work/internal/pipeline/e2e_test.go","StartLine":228}]`))
+	files := []FileDiff{{Path: "internal/pipeline/e2e_test.go", Added: []AddedLine{{Num: 228, Text: `AWS_KEY = "AKIAABCDEFGHIJKLMNOP"`}}}}
+	got = DeclassifySyntheticSecrets(got, files)
+	if err != nil || len(got) != 1 || got[0].Severity != "low" {
+		t.Fatalf("synthetic gitleaks fixture = %+v, err=%v", got, err)
+	}
+}
+
+func TestGitleaksRealisticSecretInTestFixtureRemainsHigh(t *testing.T) {
+	got, err := ParseGitleaks([]byte(`[{"RuleID":"aws-access-token","Description":"AWS Access Key","File":"internal/pipeline/e2e_test.go","StartLine":228}]`))
+	files := []FileDiff{{Path: "internal/pipeline/e2e_test.go", Added: []AddedLine{{Num: 228, Text: `AWS_KEY = "AKIAJ5N2XQ7BPLRTM4KD"`}}}}
+	got = DeclassifySyntheticSecrets(got, files)
+	if err != nil || len(got) != 1 || got[0].Severity != "high" {
+		t.Fatalf("realistic-looking gitleaks finding = %+v, err=%v", got, err)
+	}
+}
+
 func TestParseGitleaks(t *testing.T) {
 	f, err := ParseGitleaks([]byte(gitleaksJSON))
 	if err != nil || len(f) != 2 || f[0].File != "app/config.py" || f[0].Severity != "high" || f[0].Source != "gitleaks" {
