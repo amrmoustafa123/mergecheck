@@ -59,7 +59,7 @@ func TestUpsertReviewCommentsUpdatesExistingBotSuggestion(t *testing.T) {
 
 	client := New("token")
 	client.Base = srv.URL
-	request := ReviewRequest{CommitID: "abc", Event: "COMMENT", Comments: []InlineComment{{
+	request := ReviewRequest{CommitID: "abc", Comments: []InlineComment{{
 		Path: "a.go", Line: 3, Side: "RIGHT", Marker: "<!-- mergecheck-suggestion -->",
 		Body: "first suggestion\n<!-- mergecheck-suggestion -->",
 	}}}
