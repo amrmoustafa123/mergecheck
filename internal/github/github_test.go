@@ -211,3 +211,39 @@ func TestUpsertReviewCommentsDistinguishesSameMarkerByLocation(t *testing.T) {
 		t.Fatalf("same marker must update comments by location, posts=%d patches=%v", reviewPosts, patched)
 	}
 }
+
+func TestUpsertReviewCommentsSkipsEmptyCommentReview(t *testing.T) {
+	reviewPosts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.Method == "GET" && r.URL.Path == "/repos/o/r/pulls/4/comments":
+			_ = json.NewEncoder(w).Encode([]map[string]any{
+				{"id": 71, "body": "suggestion already applied\n<!-- mergecheck-suggestion -->",
+					"path": "a.go", "line": 3, "user": map[string]string{"type": "Bot"}},
+			})
+		case r.Method == "POST" && r.URL.Path == "/repos/o/r/pulls/4/reviews":
+			reviewPosts++
+			w.WriteHeader(http.StatusUnprocessableEntity)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	client := New("token")
+	client.Base = srv.URL
+	request := ReviewRequest{
+		CommitID: "abc",
+		Event:    "COMMENT",
+		Comments: []InlineComment{{
+			Path: "a.go", Line: 3, Side: "RIGHT", Marker: "<!-- mergecheck-suggestion -->",
+			Body: "suggestion already applied\n<!-- mergecheck-suggestion -->",
+		}},
+	}
+	if err := client.UpsertReviewComments(context.Background(), "o", "r", 4, request); err != nil {
+		t.Fatal(err)
+	}
+	if reviewPosts != 0 {
+		t.Fatalf("empty comment review should be skipped, got %d review posts", reviewPosts)
+	}
+}
