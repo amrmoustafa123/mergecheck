@@ -33,7 +33,7 @@ jobs:
             echo "::notice::Main advanced beyond the successful CI commit; release will wait for CI on the latest commit."
           fi
 
-      - uses: google-github-actions/release-please-action@v4
+      - uses: google-github-actions/release-please-action@e4dc86ba9405554aeba3c6bb2d169500e7d3b4ee # v4
         id: prepare
         if: steps.current-main.outputs.safe == 'true'
         with:
@@ -52,7 +52,7 @@ jobs:
             gh pr merge "$pr_number" --squash --delete-branch
           fi
 
-      - uses: google-github-actions/release-please-action@v4
+      - uses: google-github-actions/release-please-action@e4dc86ba9405554aeba3c6bb2d169500e7d3b4ee # v4
         id: finalize
         if: steps.current-main.outputs.safe == 'true'
         with:
@@ -60,12 +60,12 @@ jobs:
           release-type: go
           package-name: mergecheck
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         if: steps.prepare.outputs.release_created == 'true' || steps.finalize.outputs.release_created == 'true'
         with:
           ref: ${{ steps.finalize.outputs.tag_name || steps.prepare.outputs.tag_name }}
 
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         if: steps.prepare.outputs.release_created == 'true' || steps.finalize.outputs.release_created == 'true'
         with:
           go-version-file: go.mod
