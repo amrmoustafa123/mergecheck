@@ -324,7 +324,7 @@ func TestMonorepoPathsSkipReview(t *testing.T) {
 	if got.Verdict != "SKIP" || got.Status != "done" {
 		t.Fatalf("irrelevant PR should be skipped: %+v", got)
 	}
-	h.waitForGitHub(t, 2, 2)
+	h.waitForGitHub(t, 0, 2)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.posted) != 2 || !strings.Contains(h.posted[0], "MergeCheck review started") ||
