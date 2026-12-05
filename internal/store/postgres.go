@@ -36,6 +36,19 @@ var migrations = []string{
 	CREATE UNIQUE INDEX reviews_active_commit ON reviews (owner, repo, number, head_sha) WHERE status IN ('queued','running');
 	CREATE TABLE webhook_deliveries (id text PRIMARY KEY, received_at timestamptz NOT NULL DEFAULT now());
 	CREATE TABLE audit_log (id bigserial PRIMARY KEY, at timestamptz NOT NULL, actor text NOT NULL, action text NOT NULL, target text, detail text);`,
+	`ALTER TABLE reviews ADD COLUMN revision int NOT NULL DEFAULT 0;
+	WITH first_heads AS (
+		SELECT owner, repo, number, head_sha, MIN(created_at) AS first_seen
+		FROM reviews GROUP BY owner, repo, number, head_sha
+	), numbered_heads AS (
+		SELECT owner, repo, number, head_sha,
+			ROW_NUMBER() OVER (PARTITION BY owner, repo, number ORDER BY first_seen, head_sha)::int AS revision
+		FROM first_heads
+	)
+	UPDATE reviews AS r SET revision=n.revision,
+		data=jsonb_set(r.data, '{revision}', to_jsonb(n.revision), true)
+	FROM numbered_heads AS n
+	WHERE r.owner=n.owner AND r.repo=n.repo AND r.number=n.number AND r.head_sha=n.head_sha;`,
 }
 
 func OpenPG(dsn string) (*PG, error) {
@@ -97,23 +110,51 @@ func decode(data []byte) *Review {
 }
 
 func (p *PG) Insert(r *Review) (*Review, bool, error) {
-	b, _ := json.Marshal(r)
-	res, err := p.db.Exec(`INSERT INTO reviews (id, owner, repo, number, head_sha, installation_id, status, created_at, data)
-		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING`,
-		r.ID, r.Owner, r.Repo, r.Number, r.HeadSHA, r.InstallationID, r.Status, r.CreatedAt, b)
+	tx, err := p.db.Begin()
 	if err != nil {
 		return nil, false, err
 	}
-	if n, _ := res.RowsAffected(); n == 1 {
-		return r, false, nil
+	defer tx.Rollback()
+	if _, err := tx.Exec(`SELECT pg_advisory_xact_lock(hashtext($1), hashtext($2))`,
+		r.Owner, fmt.Sprintf("%s/%d", r.Repo, r.Number)); err != nil {
+		return nil, false, err
 	}
 	var data []byte
-	err = p.db.QueryRow(`SELECT data FROM reviews WHERE owner=$1 AND repo=$2 AND number=$3 AND head_sha=$4
+	err = tx.QueryRow(`SELECT data FROM reviews WHERE owner=$1 AND repo=$2 AND number=$3 AND head_sha=$4
 		AND status IN ('queued','running') LIMIT 1`, r.Owner, r.Repo, r.Number, r.HeadSHA).Scan(&data)
+	if err == nil {
+		if err := tx.Commit(); err != nil {
+			return nil, false, err
+		}
+		return decode(data), true, nil
+	}
+	if err != sql.ErrNoRows {
+		return nil, false, err
+	}
+	var maxRevision, distinctHeads, previousRevision, sameHeadRows int
+	err = tx.QueryRow(`SELECT COALESCE(MAX(revision), 0), COUNT(DISTINCT head_sha),
+		COALESCE(MAX(revision) FILTER (WHERE head_sha=$4), 0),
+		COUNT(*) FILTER (WHERE head_sha=$4)
+		FROM reviews WHERE owner=$1 AND repo=$2 AND number=$3`,
+		r.Owner, r.Repo, r.Number, r.HeadSHA).Scan(&maxRevision, &distinctHeads, &previousRevision, &sameHeadRows)
 	if err != nil {
 		return nil, false, err
 	}
-	return decode(data), true, nil
+	r.Revision = nextRevision(maxRevision, distinctHeads, previousRevision, sameHeadRows > 0)
+	b, err := json.Marshal(r)
+	if err != nil {
+		return nil, false, err
+	}
+	_, err = tx.Exec(`INSERT INTO reviews (id, owner, repo, number, head_sha, installation_id, status, created_at, revision, data)
+		VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)`,
+		r.ID, r.Owner, r.Repo, r.Number, r.HeadSHA, r.InstallationID, r.Status, r.CreatedAt, r.Revision, b)
+	if err != nil {
+		return nil, false, err
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, false, err
+	}
+	return clone(r), false, nil
 }
 
 func (p *PG) Update(id string, fn func(*Review)) error {

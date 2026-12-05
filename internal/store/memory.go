@@ -99,16 +99,33 @@ func clone(r *Review) *Review {
 func (s *File) Insert(r *Review) (*Review, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	maxRevision, distinctHeads, previousRevision := 0, map[string]bool{}, 0
+	sameHead := false
 	for _, it := range s.items {
 		o := it.r
-		if (o.Status == "queued" || o.Status == "running") && o.Owner == r.Owner && o.Repo == r.Repo &&
-			o.Number == r.Number && o.HeadSHA == r.HeadSHA {
-			return clone(o), true, nil
+		if o.Owner != r.Owner || o.Repo != r.Repo || o.Number != r.Number {
+			continue
+		}
+		if o.HeadSHA != "" {
+			distinctHeads[o.HeadSHA] = true
+		}
+		if o.Revision > maxRevision {
+			maxRevision = o.Revision
+		}
+		if o.HeadSHA == r.HeadSHA {
+			sameHead = true
+			if o.Revision > previousRevision {
+				previousRevision = o.Revision
+			}
+			if o.Status == "queued" || o.Status == "running" {
+				return clone(o), true, nil
+			}
 		}
 	}
+	r.Revision = nextRevision(maxRevision, len(distinctHeads), previousRevision, sameHead)
 	s.items[r.ID] = &item{r: clone(r)}
 	s.save()
-	return r, false, nil
+	return clone(r), false, nil
 }
 
 func (s *File) Update(id string, fn func(*Review)) error {

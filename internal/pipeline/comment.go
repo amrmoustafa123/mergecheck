@@ -142,7 +142,11 @@ func RenderComment(r *store.Review, dashboard string, histories ...LatencySummar
 	if len(short) > 7 {
 		short = short[:7]
 	}
-	fmt.Fprintf(&b, "<sub>Commit `%s`, reviewed in %s.", short, fmtMS(m.TotalMS))
+	if r.Revision > 0 {
+		fmt.Fprintf(&b, "<sub>Revision #%d · Commit `%s`, reviewed in %s.", r.Revision, short, fmtMS(m.TotalMS))
+	} else {
+		fmt.Fprintf(&b, "<sub>Commit `%s`, reviewed in %s.", short, fmtMS(m.TotalMS))
+	}
 	if dashboard != "" {
 		fmt.Fprintf(&b, " [Full report](%s)", dashboard)
 	}

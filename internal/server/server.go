@@ -122,8 +122,8 @@ func (s *Server) me(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) list(w http.ResponseWriter, r *http.Request, sess Session) {
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
-	if limit <= 0 || limit > 500 {
-		limit = 100
+	if limit <= 0 || limit > 5000 {
+		limit = 5000
 	}
 	writeJSON(w, 200, map[string]any{"reviews": s.repo.List(limit, scopeOf(sess))})
 }
