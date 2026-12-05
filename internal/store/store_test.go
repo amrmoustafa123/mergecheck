@@ -1,10 +1,11 @@
 package store
 
 import (
-	"database/sql"
 	"os"
 	"testing"
 	"time"
+
+	"mergecheck/internal/pgtest"
 )
 
 func review(id string, num int, inst int64) *Review {
@@ -108,6 +109,28 @@ func suite(t *testing.T, s Repo) {
 	if err := s.Ping(); err != nil {
 		t.Fatal(err)
 	}
+
+	first := review("rev1-"+NewID(), 3, 10)
+	first.HeadSHA = "first-head"
+	if got, duplicate, err := s.Insert(first); err != nil || duplicate || got.Revision != 1 {
+		t.Fatalf("first PR revision: %+v duplicate=%v err=%v", got, duplicate, err)
+	}
+	if err := s.Update(first.ID, func(r *Review) { r.Status = "done" }); err != nil {
+		t.Fatal(err)
+	}
+	second := review("rev2-"+NewID(), 3, 10)
+	second.HeadSHA = "second-head"
+	if got, duplicate, err := s.Insert(second); err != nil || duplicate || got.Revision != 2 {
+		t.Fatalf("second PR revision: %+v duplicate=%v err=%v", got, duplicate, err)
+	}
+	if err := s.Update(second.ID, func(r *Review) { r.Status = "done" }); err != nil {
+		t.Fatal(err)
+	}
+	recheck := review("rev3-"+NewID(), 3, 10)
+	recheck.HeadSHA = first.HeadSHA
+	if got, duplicate, err := s.Insert(recheck); err != nil || duplicate || got.Revision != 1 {
+		t.Fatalf("rechecking the same commit must preserve its revision: %+v duplicate=%v err=%v", got, duplicate, err)
+	}
 }
 
 func TestFileStore(t *testing.T) {
@@ -135,10 +158,7 @@ func TestPostgres(t *testing.T) {
 	if dsn == "" {
 		t.Skip("set PG_TEST_DSN to run the Postgres suite")
 	}
-	db, _ := sql.Open("postgres", dsn)
-	db.Exec(`DROP TABLE IF EXISTS reviews, webhook_deliveries, audit_log, schema_migrations`)
-	db.Close()
-	s, err := OpenPG(dsn)
+	s, err := OpenPG(pgtest.SchemaDSN(t, dsn))
 	if err != nil {
 		t.Fatal(err)
 	}

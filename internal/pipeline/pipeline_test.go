@@ -37,11 +37,11 @@ func TestDecide(t *testing.T) {
 }
 
 func TestRenderComment(t *testing.T) {
-	r := &store.Review{Verdict: "BLOCK", Summary: "Bad.", Reasons: []string{"tests failed"}, HeadSHA: "abcdef123456", AIModel: "rules-only",
+	r := &store.Review{Verdict: "BLOCK", Summary: "Bad.", Reasons: []string{"tests failed"}, HeadSHA: "abcdef123456", Revision: 3, AIModel: "rules-only",
 		Metrics:  store.Metrics{TestsStatus: "failed", TestMS: 1500, Language: "go", FilesChanged: 2, Additions: 5},
 		Findings: []store.Finding{{Severity: "high", File: "a.go", Line: 3, Message: "x | y", Source: "gitleaks"}}}
 	out := RenderComment(r, "http://x/#1")
-	for _, want := range []string{"<!-- mergecheck -->", "MergeCheck: BLOCK", "`a.go:3`", "x \\| y", "_(gitleaks)_", "abcdef1", "[Full report]"} {
+	for _, want := range []string{"<!-- mergecheck -->", "MergeCheck: BLOCK", "Revision #3", "`a.go:3`", "x \\| y", "_(gitleaks)_", "abcdef1", "[Full report]"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("comment missing %q:\n%s", want, out)
 		}
