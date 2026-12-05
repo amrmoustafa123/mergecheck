@@ -32,10 +32,12 @@ type Finding struct {
 }
 
 type AIComment struct {
-	File     string `json:"file"`
-	Line     int    `json:"line"`
-	Severity string `json:"severity"`
-	Message  string `json:"message"`
+	File       string `json:"file"`
+	Line       int    `json:"line"`
+	Severity   string `json:"severity"`
+	Message    string `json:"message"`
+	Blocking   bool   `json:"blocking"`
+	Suggestion string `json:"suggestion,omitempty"`
 }
 
 type Metrics struct {
