@@ -24,7 +24,7 @@ import (
 
 var ErrNotAllowed = errors.New("repository is not in ALLOWED_REPOS")
 
-var stageNames = []string{"Fetch", "Scan", "Sandbox", "AI review", "Report"}
+var stageNames = []string{"Fetch", "Scan", "Sandbox", "Load Test", "AI review", "Report"}
 
 func newStages() []store.Stage {
 	st := make([]store.Stage, len(stageNames))
@@ -38,7 +38,11 @@ type retryableError struct{ error }
 
 func (r retryableError) Unwrap() error { return r.error }
 func retryable(err error) error        { return retryableError{err} }
-func isRetryable(err error) bool       { var r retryableError; return errors.As(err, &r) }
+func isRetryable(err error) bool {
+	var r retryableError
+	var a ai.ErrRetryable
+	return errors.As(err, &r) || errors.As(err, &a)
+}
 
 type Pipeline struct {
 	Cfg  config.Config
@@ -99,9 +103,9 @@ func (p *Pipeline) audit(actor, action, target, detail string) {
 	_ = p.Repo.Audit(store.AuditEntry{Actor: actor, Action: action, Target: target, Detail: detail})
 }
 
-// clientFor returns a GitHub client for the review: an installation-scoped
+// ClientFor returns a GitHub client for the review: an installation-scoped
 // token when the GitHub App covers the repo, otherwise the base client.
-func (p *Pipeline) clientFor(ctx context.Context, installation int64) (*github.Client, string, error) {
+func (p *Pipeline) ClientFor(ctx context.Context, installation int64) (*github.Client, string, error) {
 	if installation != 0 && p.App != nil {
 		tok, err := p.App.InstallationToken(ctx, installation)
 		if err != nil {
@@ -132,7 +136,7 @@ func (p *Pipeline) Submit(ctx context.Context, owner, repo string, num int, acto
 			installation = id
 		}
 	}
-	gh, _, err := p.clientFor(ctx, installation)
+	gh, _, err := p.ClientFor(ctx, installation)
 	if err != nil {
 		return nil, false, err
 	}
@@ -221,7 +225,7 @@ func (p *Pipeline) fail(rv *store.Review, err error) {
 	if final != nil && p.M != nil {
 		p.M.done(final)
 	}
-	if gh, _, cerr := p.clientFor(context.Background(), rv.InstallationID); cerr == nil && p.canComment(rv, gh) {
+	if gh, _, cerr := p.ClientFor(context.Background(), rv.InstallationID); cerr == nil && p.canComment(rv, gh) {
 		_ = gh.SetStatus(context.Background(), rv.Owner, rv.Repo, rv.HeadSHA, "error", "MergeCheck could not finish", p.link(rv.ID))
 	}
 	slog.Error("review failed", "review", rv.ID, "err", err)
@@ -276,7 +280,7 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 		r.Stages, r.Findings, r.AIComments = newStages(), []store.Finding{}, []store.AIComment{}
 		r.Metrics, r.LogTail, r.Verdict, r.Summary, r.Reasons, r.CommentURL = store.Metrics{TestsStatus: "skipped"}, "", "", "", nil, ""
 	})
-	gh, token, err := p.clientFor(ctx, rv.InstallationID)
+	gh, token, err := p.ClientFor(ctx, rv.InstallationID)
 	if err != nil {
 		return retryable(err)
 	}
@@ -496,16 +500,51 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 		return "failed", detail
 	})
 
-	// 4. AI review (optional).
-	var aiRes *ai.Result
+	// 4. Load Test
 	step(3, func() (string, string) {
+		if rcfg.LoadTest.Command == "" {
+			return "skipped", "no load_test command defined"
+		}
+		s, err := getSession()
+		if err != nil {
+			return "failed", err.Error()
+		}
+		t := rcfg.LoadTest.Timeout
+		if t == 0 {
+			t = 5 * time.Minute
+		}
+		out, err := s.Exec(ctx, sandbox.Step{Name: "load", Image: "alpine/curl", Script: rcfg.LoadTest.Command, Network: true, Timeout: t})
+		if err != nil {
+			return "failed", err.Error()
+		}
+		if out.ExitCode != 0 {
+			return "failed", fmt.Sprintf("exit code %d: %s", out.ExitCode, out.Output)
+		}
+		return "done", "passed"
+	})
+
+	// 5. AI review (optional).
+	var aiRes *ai.Result
+	step(4, func() (string, string) {
 		if !p.AI.Enabled() {
 			return "skipped", "no GEMINI_API_KEY, using rules-only verdict"
 		}
+		// If the AI review was already successfully completed, skip.
+		// Note: The UI can trigger a retry by clearing r.AIModel/r.AIComments.
+		if rv.AIModel != "" && rv.AIModel != "rules-only" {
+			aiRes = &ai.Result{Verdict: rv.Verdict, Summary: rv.Summary, Comments: rv.AIComments}
+			return "done", "already completed"
+		}
+
 		res, err := p.AI.Review(ctx, ai.Input{Repo: rv.Owner + "/" + rv.Repo, Number: rv.Number, Title: rv.Title,
 			Author: rv.Author, AnnotatedDiff: scan.Annotate(diff, 60_000), Findings: findings,
 			TestsStatus: testsStatus, TestOutput: testOut})
 		if err != nil {
+			// If it's a retryable transient error, return it so the whole pipeline retries.
+			if _, ok := err.(ai.ErrRetryable); ok {
+				return "failed", err.Error()
+			}
+			// For permanent errors, return "failed" but don't cause a pipeline retry.
 			return "failed", err.Error() + " (falling back to rules-only verdict)"
 		}
 		aiRes = &res
@@ -528,7 +567,7 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 	})
 
 	// 5. Report back to GitHub.
-	step(4, func() (string, string) {
+	step(5, func() (string, string) {
 		switch {
 		case !gh.HasToken():
 			return "skipped", "no GitHub credentials, results stay on the dashboard"

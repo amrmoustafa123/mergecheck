@@ -204,6 +204,11 @@ func (c *Client) GetFile(ctx context.Context, owner, repo, path, ref string) ([]
 	return c.do(ctx, "GET", contentsPath(owner, repo, path, ref), "application/vnd.github.raw", nil)
 }
 
+func (c *Client) UpdatePRBody(ctx context.Context, owner, repo string, num int, body string) error {
+	_, err := c.do(ctx, "PATCH", fmt.Sprintf("/repos/%s/%s/pulls/%d", owner, repo, num), "", map[string]string{"body": body})
+	return err
+}
+
 // ListDir returns the entry names of a directory at a ref.
 func (c *Client) ListDir(ctx context.Context, owner, repo, path, ref string) ([]string, error) {
 	data, err := c.do(ctx, "GET", contentsPath(owner, repo, path, ref), "", nil)

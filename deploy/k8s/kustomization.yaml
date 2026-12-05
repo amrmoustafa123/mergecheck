@@ -1,0 +1,35 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+resources:
+  - 06-mergecheck.yaml
+
+images:
+  - name: ghcr.io/YOUR_ORG/mergecheck
+    newName: ghcr.io/amrmoustafa123/mergecheck
+    newTag: latest
+
+patches:
+  - target:
+      version: v1
+      kind: ConfigMap
+      name: mergecheck-config
+    patch: |-
+      - op: replace
+        path: /data/PUBLIC_URL
+        value: https://mergecheck.amr.csproject.org
+      - op: replace
+        path: /data/ADMIN_LOGINS
+        value: amrmoustafa123
+  - target:
+      group: networking.k8s.io
+      version: v1
+      kind: Ingress
+      name: mergecheck
+    patch: |-
+      - op: replace
+        path: /spec/tls/0/hosts/0
+        value: mergecheck.amr.csproject.org
+      - op: replace
+        path: /spec/rules/0/host
+        value: mergecheck.amr.csproject.org

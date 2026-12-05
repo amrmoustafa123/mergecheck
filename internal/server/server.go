@@ -3,6 +3,7 @@
 package server
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/sha256"
 	"crypto/subtle"
@@ -10,6 +11,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"mime"
@@ -18,10 +20,12 @@ import (
 	"strings"
 	"time"
 
+	"mergecheck/internal/ai"
 	"mergecheck/internal/config"
 	"mergecheck/internal/github"
 	"mergecheck/internal/metrics"
 	"mergecheck/internal/pipeline"
+	"mergecheck/internal/scan"
 	"mergecheck/internal/store"
 )
 
@@ -44,6 +48,7 @@ func New(cfg config.Config, repo store.Repo, p *pipeline.Pipeline, reg *metrics.
 	mux.HandleFunc("GET /{$}", s.index)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	mux.HandleFunc("GET /healthz/json", s.healthJSON)
+	mux.HandleFunc("GET /version", s.version)
 	mux.HandleFunc("GET /readyz", s.ready)
 	mux.HandleFunc("GET /metrics", s.metrics)
 	mux.HandleFunc("GET /auth/login", s.login)
@@ -55,6 +60,7 @@ func New(cfg config.Config, repo store.Repo, p *pipeline.Pipeline, reg *metrics.
 	mux.HandleFunc("GET /api/stats", s.guard(s.stats))
 	mux.HandleFunc("GET /api/audit", s.guard(s.auditLog))
 	mux.HandleFunc("POST /api/reviews", s.guard(s.submit))
+	mux.HandleFunc("POST /api/reviews/{id}/retry-ai", s.guard(s.retryAI))
 	mux.HandleFunc("POST /webhook/github", s.webhook)
 	return secure(logging(mux))
 }
@@ -62,6 +68,13 @@ func New(cfg config.Config, repo store.Repo, p *pipeline.Pipeline, reg *metrics.
 func (s *Server) index(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	_, _ = w.Write(indexHTML)
+}
+
+func (s *Server) version(w http.ResponseWriter, _ *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]string{
+		"built_at": s.cfg.BuildTime,
+		"commit":   s.cfg.GitCommit,
+	})
 }
 
 func (s *Server) ready(w http.ResponseWriter, _ *http.Request) {
@@ -135,6 +148,18 @@ func (s *Server) auditLog(w http.ResponseWriter, _ *http.Request, sess Session) 
 		return
 	}
 	writeJSON(w, 200, map[string]any{"entries": s.repo.AuditList(200)})
+}
+
+func (s *Server) retryAI(w http.ResponseWriter, r *http.Request, sess Session) {
+	rv, ok := s.repo.Get(r.PathValue("id"))
+	if !ok || !scopeOf(sess).Allows(rv) {
+		writeJSON(w, 404, map[string]string{"error": "review not found"})
+		return
+	}
+	_ = s.repo.Update(rv.ID, func(r *store.Review) {
+		r.Status, r.AIModel, r.AIComments = "queued", "", nil
+	})
+	writeJSON(w, 200, map[string]string{"status": "queued"})
 }
 
 func (s *Server) submit(w http.ResponseWriter, r *http.Request, sess Session) {
@@ -235,7 +260,9 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 			FullName string `json:"full_name"`
 		} `json:"repository"`
 		PullRequest struct {
-			Draft bool `json:"draft"`
+			Draft bool   `json:"draft"`
+			Body  string `json:"body"`
+			Title string `json:"title"`
 		} `json:"pull_request"`
 	}
 	if json.Unmarshal(body, &ev) != nil {
@@ -265,6 +292,9 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 			reply(400, "bad_payload", map[string]string{"error": "bad repository"})
 			return
 		}
+		if ev.Action == "opened" && ev.PullRequest.Body == "" && s.p.AI.Enabled() {
+			go s.autoDescribe(owner, repo, ev.Number, ev.PullRequest.Title, ev.Installation.ID)
+		}
 		rv, dup, err := s.p.Submit(r.Context(), owner, repo, ev.Number, "github-webhook", ev.Installation.ID)
 		switch {
 		case errors.Is(err, pipeline.ErrNotAllowed):
@@ -277,6 +307,32 @@ func (s *Server) webhook(w http.ResponseWriter, r *http.Request) {
 	default:
 		reply(200, "ignored", map[string]string{"ignored": "event not handled"})
 	}
+}
+
+func (s *Server) autoDescribe(owner, repo string, num int, title string, instID int64) {
+	ctx := context.Background()
+	gh, _, err := s.p.ClientFor(ctx, instID)
+	if err != nil {
+		return
+	}
+	diff, err := gh.GetDiff(ctx, owner, repo, num)
+	if err != nil {
+		return
+	}
+	// Use the AI client to generate a summary
+	// Note: We are using a simplified prompt for the description.
+	res, err := s.p.AI.Review(ctx, ai.Input{
+		Repo:          owner + "/" + repo,
+		Title:         title,
+		AnnotatedDiff: scan.Annotate(diff, 30_000),
+	})
+	if err != nil {
+		return
+	}
+
+	// Prepend a marker and the summary
+	body := fmt.Sprintf("%s\n\n## Summary\n%s", github.Marker, res.Summary)
+	_ = gh.UpdatePRBody(ctx, owner, repo, num, body)
 }
 
 func writeJSON(w http.ResponseWriter, code int, v any) {

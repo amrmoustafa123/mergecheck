@@ -321,7 +321,7 @@ func TestSandboxScannersAndTests(t *testing.T) {
 		"test":  {ExitCode: 1, PeakMemMB: 120, Duration: 3 * time.Second, Output: "FAIL: test_x"},
 	}}
 	cfg := config.Config{AllowedRepos: []string{"me/*"}, Scanners: []string{"builtin", "gitleaks", "semgrep"},
-		Images: map[string]string{"go": "golang:1.22"}, SandboxTimeout: time.Minute, SetupTimeout: time.Minute}
+		Images: map[string]string{"go": "golang:1.27.1"}, SandboxTimeout: time.Minute, SetupTimeout: time.Minute}
 	h := newHarness(t, cfg, false, fb, false)
 	h.rootFiles = []string{"go.mod", "main.go"}
 	got := h.wait(h.submit(0).ID)
@@ -352,7 +352,7 @@ func TestSandboxScannersAndTests(t *testing.T) {
 	if s := byName["setup"]; !s.Network || !s.Persist {
 		t.Errorf("dependency install needs network and must persist: %+v", s)
 	}
-	if s := byName["test"]; s.Network || !s.TrackMem || s.Image != "golang:1.22" {
+	if s := byName["test"]; s.Network || !s.TrackMem || s.Image != "golang:1.27.1" {
 		t.Errorf("tests must never get network: %+v", s)
 	}
 	if byName["gitleaks"].Network || !byName["semgrep"].Network {
