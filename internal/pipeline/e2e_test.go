@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
-	"database/sql"
 	"encoding/json"
 	"encoding/pem"
 	"io"
@@ -21,10 +20,9 @@ import (
 	"mergecheck/internal/ai"
 	"mergecheck/internal/config"
 	"mergecheck/internal/github"
+	"mergecheck/internal/pgtest"
 	"mergecheck/internal/sandbox"
 	"mergecheck/internal/store"
-
-	_ "github.com/lib/pq"
 )
 
 const diff = `diff --git a/app/config.py b/app/config.py
@@ -38,15 +36,15 @@ const diff = `diff --git a/app/config.py b/app/config.py
 
 // testRepo uses Postgres when PG_TEST_DSN is set, otherwise the file store.
 func testRepo(t *testing.T) store.Repo {
+	t.Helper()
 	if dsn := os.Getenv("PG_TEST_DSN"); dsn != "" {
-		db, _ := sql.Open("postgres", dsn)
-		_, _ = db.Exec(`DROP TABLE IF EXISTS reviews, webhook_deliveries, audit_log, schema_migrations`)
-		db.Close()
-		r, err := store.OpenPG(dsn)
+		r, err := store.OpenPG(pgtest.SchemaDSN(t, dsn))
+		if r != nil {
+			t.Cleanup(func() { r.Close() })
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { r.Close() })
 		return r
 	}
 	r, err := store.Open(t.TempDir())
@@ -182,6 +180,32 @@ func (h *harness) wait(id string) *store.Review {
 	return nil
 }
 
+func (h *harness) waitForGitHub(t *testing.T, comments, statuses int) {
+	t.Helper()
+	waitForCondition(t, "GitHub effects", 2*time.Second, func() bool {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		done := len(h.posted) >= comments && len(h.statuses) >= statuses
+		return done
+	})
+}
+
+func waitForCondition(t *testing.T, description string, timeout time.Duration, condition func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if condition() {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", description)
+		}
+		<-ticker.C
+	}
+}
+
 func (h *harness) submit(inst int64) *store.Review {
 	h.t.Helper()
 	rv, dup, err := h.p.Submit(context.Background(), "me", "app", 7, "tester", inst)
@@ -279,6 +303,7 @@ func TestMonorepoPathsSkipReview(t *testing.T) {
 	if got.Verdict != "SKIP" || got.Status != "done" {
 		t.Fatalf("irrelevant PR should be skipped: %+v", got)
 	}
+	h.waitForGitHub(t, 0, 2)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.posted) != 0 || len(h.statuses) != 2 || !strings.Contains(h.statuses[1], `"success"`) {
@@ -358,6 +383,9 @@ func TestSandboxScannersAndTests(t *testing.T) {
 	if byName["gitleaks"].Network || !byName["semgrep"].Network {
 		t.Errorf("gitleaks offline, semgrep needs rule download: %+v %+v", byName["gitleaks"], byName["semgrep"])
 	}
+	waitForCondition(t, "sandbox session close", 2*time.Second, func() bool {
+		return atomic.LoadInt32(&fb.closed) != 0
+	})
 	if atomic.LoadInt32(&fb.closed) != 1 {
 		t.Errorf("session must be closed exactly once, closed %d", fb.closed)
 	}
