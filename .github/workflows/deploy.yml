@@ -66,7 +66,7 @@ jobs:
 
       - name: Set production image tag and validate manifests
         env:
-          IMAGE_TAG: ${{ github.sha }}
+          IMAGE_TAG: ${{ github.ref_name }}
         run: |
           sed -i "s/^  newTag: .*/  newTag: ${IMAGE_TAG}/" deploy/k8s/kustomization.yaml
           kubectl kustomize deploy/k8s >/dev/null
