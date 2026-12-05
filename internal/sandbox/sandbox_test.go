@@ -5,10 +5,33 @@ import (
 	"errors"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestDockerScriptKeepsTrailingCommentsAndExitStatus(t *testing.T) {
+	script := dockerScript(t.TempDir(), "printf 'before\\n' # trailing comment\nexit 7", true)
+	cmd := exec.Command("sh", "-c", script)
+	output, err := cmd.CombinedOutput()
+	exitErr, ok := err.(*exec.ExitError)
+	if !ok || exitErr.ExitCode() != 7 || !strings.Contains(string(output), "before\n") {
+		t.Fatalf("subshell output=%q err=%v", output, err)
+	}
+}
+
+func TestK8sWrapperKeepsTrailingCommentsAndExitStatus(t *testing.T) {
+	script := wrapJobScript("printf 'before\\n' # trailing comment\nexit 7", true, true)
+	cmd := exec.Command("sh", "-c", script)
+	output, err := cmd.CombinedOutput()
+	exitErr, ok := err.(*exec.ExitError)
+	if !ok || exitErr.ExitCode() != 7 ||
+		!strings.Contains(string(output), "__MC_OUT_BEGIN__\nbefore\n__MC_OUT_END__") ||
+		!strings.Contains(string(output), "__MC_PEAK__=") {
+		t.Fatalf("wrapped output=%q err=%v", output, err)
+	}
+}
 
 type fakeFS map[string]string // path -> contents; "" key lists root
 

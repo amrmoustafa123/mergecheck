@@ -111,7 +111,7 @@ func TestK8sSessionAndJobHardening(t *testing.T) {
 	if dig(f.jobs[0], "metadata", "labels", "mergecheck.dev/phase") != "setup" {
 		t.Fatal("clone job must be in the setup phase (internet egress)")
 	}
-	res, err := sess.Exec(ctx, Step{Image: "golang:1.27.1", Script: "go test ./...", Workdir: "svc", Timeout: 60 * time.Second, TrackMem: true, TrackCPU: true})
+	res, err := sess.Exec(ctx, Step{Image: "golang:1.27.1", Script: "go test ./... # trailing comment\nexit 7", Workdir: "svc", Timeout: 60 * time.Second, TrackMem: true, TrackCPU: true, CaptureStdout: true})
 	if err != nil || res.ExitCode != 0 || res.TimedOut {
 		t.Fatalf("exec: %+v %v", res, err)
 	}
@@ -122,6 +122,11 @@ func TestK8sSessionAndJobHardening(t *testing.T) {
 		t.Fatalf("CPU time should be parsed and stripped: %+v", res)
 	}
 	job := f.jobs[len(f.jobs)-1]
+	command := fmt.Sprint(dig(job, "spec", "template", "spec", "containers", "0", "command", "2"))
+	if !strings.Contains(command, "go test ./... # trailing comment\nexit 7\n)") ||
+		!strings.Contains(command, "rc=$?") || !strings.Contains(command, "echo __MC_OUT_BEGIN__") {
+		t.Errorf("job wrapper must isolate user script and preserve post-exit metrics: %s", command)
+	}
 	checks := map[string]any{
 		"metadata/labels/mergecheck.dev/phase":                                     "test",
 		"spec/template/spec/runtimeClassName":                                      "gvisor",

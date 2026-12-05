@@ -168,11 +168,8 @@ func (d *Docker) run(ctx context.Context, dir string, st Step) (Result, error) {
 	if !st.Network {
 		args = append(args, "--network", "none")
 	}
-	script := "cd '/tmp/work/" + strings.Trim(st.Workdir, "/") + "' && " + st.Script
-	if st.TrackCPU {
-		before, after := cpuUsageFragments()
-		script = before + "{ " + script + "; }; mc_rc=$?; " + after + " exit \"$mc_rc\""
-	}
+	workdir := "/tmp/work/" + strings.Trim(st.Workdir, "/")
+	script := dockerScript(workdir, st.Script, st.TrackCPU)
 	args = append(args, st.Image, "-c", script)
 	if out, err := d.docker(ctx, args...); err != nil {
 		return res, fmt.Errorf("docker create: %s", out)
@@ -252,6 +249,15 @@ var memRe = regexp.MustCompile(`([\d.]+)\s*([A-Za-z]+)`)
 var unit = map[string]float64{"B": 1, "KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 << 30, "kB": 1e3, "MB": 1e6, "GB": 1e9}
 
 // parseMem converts docker stats output like "12.5MiB / 512MiB" to MiB.
+func dockerScript(workdir, userScript string, trackCPU bool) string {
+	if !trackCPU {
+		return "cd '" + workdir + "' && " + userScript
+	}
+	before, after := cpuUsageFragments()
+	script := shellSubshell("cd '" + workdir + "' || exit $?\n" + userScript)
+	return before + "\n" + script + "\nmc_rc=$?\n" + after + "\nexit \"$mc_rc\"\n"
+}
+
 func parseMem(s string) float64 {
 	m := memRe.FindStringSubmatch(strings.SplitN(s, "/", 2)[0])
 	if m == nil {

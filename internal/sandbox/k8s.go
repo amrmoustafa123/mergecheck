@@ -213,7 +213,7 @@ func (s *k8sSession) labels(phase string) map[string]string {
 }
 
 func (s *k8sSession) Exec(ctx context.Context, st Step) (Result, error) {
-	script := "cd '" + workDir + "/" + strings.Trim(st.Workdir, "/") + "' && ( " + st.Script + " )"
+	script := shellSubshell("cd '" + workDir + "/" + strings.Trim(st.Workdir, "/") + "' || exit $?\n" + st.Script)
 	return s.job(ctx, jobSpec{image: st.Image, script: script, env: mapOf(baseEnv(workDir, st.Env)),
 		network: st.Network, timeout: st.Timeout, memoryMB: st.MemoryMB, capture: st.CaptureStdout, trackCPU: st.TrackCPU, wrap: true})
 }
@@ -254,21 +254,7 @@ func (s *k8sSession) job(ctx context.Context, js jobSpec) (Result, error) {
 	}
 	script := js.script
 	if js.wrap {
-		peak := `echo "__MC_PEAK__=$(cat /sys/fs/cgroup/memory.peak 2>/dev/null || cat /sys/fs/cgroup/memory/memory.max_usage_in_bytes 2>/dev/null || echo 0)" >&2`
-		cpuBefore, cpuAfter := "", ""
-		if js.trackCPU {
-			cpuBefore, cpuAfter = cpuUsageFragments()
-		}
-		if js.capture {
-			script = cpuBefore + "{ " + script + " ; } >/tmp/mc.out 2>/tmp/mc.err; rc=$?; echo __MC_OUT_BEGIN__; cat /tmp/mc.out; echo __MC_OUT_END__; tail -c 20000 /tmp/mc.err >&2"
-		} else {
-			script = cpuBefore + "{ " + script + " 2>&1; }; rc=$?"
-		}
-		script += "; " + peak
-		if js.trackCPU {
-			script += "; " + cpuAfter
-		}
-		script += " exit $rc"
+		script = wrapJobScript(script, js.capture, js.trackCPU)
 	}
 	mem := js.memoryMB
 	if mem == 0 {
@@ -395,6 +381,29 @@ func (s *k8sSession) job(ctx context.Context, js jobSpec) (Result, error) {
 	}
 	res.Output = text
 	return res, nil
+}
+
+func wrapJobScript(userScript string, capture, trackCPU bool) string {
+	peak := `echo "__MC_PEAK__=$(cat /sys/fs/cgroup/memory.peak 2>/dev/null || cat /sys/fs/cgroup/memory/memory.max_usage_in_bytes 2>/dev/null || echo 0)" >&2`
+	cpuBefore, cpuAfter := "", ""
+	if trackCPU {
+		cpuBefore, cpuAfter = cpuUsageFragments()
+	}
+	script := cpuBefore + "\n" + shellSubshell(userScript)
+	if capture {
+		script += " >/tmp/mc.out 2>/tmp/mc.err"
+	} else {
+		script += " 2>&1"
+	}
+	script += "\nrc=$?\n"
+	if capture {
+		script += "echo __MC_OUT_BEGIN__\ncat /tmp/mc.out\necho __MC_OUT_END__\ntail -c 20000 /tmp/mc.err >&2\n"
+	}
+	script += peak + "\n"
+	if trackCPU {
+		script += cpuAfter + "\n"
+	}
+	return script + "exit \"$rc\"\n"
 }
 
 // Close deletes everything the session created: Jobs (and their pods), the PVC and the secret.
