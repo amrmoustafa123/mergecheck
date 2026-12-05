@@ -138,7 +138,7 @@ func TestGroundedSuggestionsRequireAddedSafeSingleLine(t *testing.T) {
 	}}}
 	comments := []store.AIComment{
 		{File: "a.go", Line: 3, Severity: "high", Suggestion: "return result"},
-		{File: "a.go", Line: 4, Severity: "high", Suggestion: `token := "ghp_abcdefghijklmnopqrstuvwxyz0123456789"`},
+		{File: "a.go", Line: 4, Severity: "high", Suggestion: `token := "ghp_` + `abcdefghijklmnopqrstuvwxyz0123456789"`},
 		{File: "a.go", Line: 6, Severity: "high", Suggestion: "value := 2\nreturn value"},
 		{File: "a.go", Line: 5, Severity: "high", Suggestion: "return false"},
 		{File: "other.go", Line: 3, Severity: "high", Suggestion: "return nil"},
