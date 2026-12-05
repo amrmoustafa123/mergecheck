@@ -182,17 +182,28 @@ func (h *harness) wait(id string) *store.Review {
 
 func (h *harness) waitForGitHub(t *testing.T, comments, statuses int) {
 	t.Helper()
-	deadline := time.Now().Add(2 * time.Second)
-	for time.Now().Before(deadline) {
+	waitForCondition(t, "GitHub effects", 2*time.Second, func() bool {
 		h.mu.Lock()
+		defer h.mu.Unlock()
 		done := len(h.posted) >= comments && len(h.statuses) >= statuses
-		h.mu.Unlock()
-		if done {
+		return done
+	})
+}
+
+func waitForCondition(t *testing.T, description string, timeout time.Duration, condition func() bool) {
+	t.Helper()
+	deadline := time.Now().Add(timeout)
+	ticker := time.NewTicker(5 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		if condition() {
 			return
 		}
-		time.Sleep(5 * time.Millisecond)
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for %s", description)
+		}
+		<-ticker.C
 	}
-	t.Fatalf("timed out waiting for GitHub effects: comments=%d statuses=%d", comments, statuses)
 }
 
 func (h *harness) submit(inst int64) *store.Review {
@@ -372,9 +383,9 @@ func TestSandboxScannersAndTests(t *testing.T) {
 	if byName["gitleaks"].Network || !byName["semgrep"].Network {
 		t.Errorf("gitleaks offline, semgrep needs rule download: %+v %+v", byName["gitleaks"], byName["semgrep"])
 	}
-	for i := 0; i < 100 && atomic.LoadInt32(&fb.closed) == 0; i++ {
-		time.Sleep(5 * time.Millisecond)
-	}
+	waitForCondition(t, "sandbox session close", 2*time.Second, func() bool {
+		return atomic.LoadInt32(&fb.closed) != 0
+	})
 	if atomic.LoadInt32(&fb.closed) != 1 {
 		t.Errorf("session must be closed exactly once, closed %d", fb.closed)
 	}
