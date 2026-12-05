@@ -186,6 +186,7 @@ func (h *harness) wait(id string) *store.Review {
 
 func (h *harness) waitForGitHub(t *testing.T, comments, statuses int) {
 	t.Helper()
+<<<<<<< HEAD
 	waitForCondition(t, "GitHub effects", 2*time.Second, func() bool {
 		h.mu.Lock()
 		defer h.mu.Unlock()
@@ -208,6 +209,19 @@ func waitForCondition(t *testing.T, description string, timeout time.Duration, c
 		}
 		<-ticker.C
 	}
+=======
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		h.mu.Lock()
+		done := len(h.posted) >= comments && len(h.statuses) >= statuses
+		h.mu.Unlock()
+		if done {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for GitHub effects: comments=%d statuses=%d", comments, statuses)
+>>>>>>> 80bc06d (fix(pipeline): persist skipped results before status update)
 }
 
 func (h *harness) submit(inst int64) *store.Review {
@@ -324,7 +338,11 @@ func TestMonorepoPathsSkipReview(t *testing.T) {
 	if got.Verdict != "SKIP" || got.Status != "done" {
 		t.Fatalf("irrelevant PR should be skipped: %+v", got)
 	}
+<<<<<<< HEAD
 	h.waitForGitHub(t, 2, 2)
+=======
+	h.waitForGitHub(t, 0, 2)
+>>>>>>> 80bc06d (fix(pipeline): persist skipped results before status update)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.posted) != 2 || !strings.Contains(h.posted[0], "MergeCheck review started") ||
@@ -409,9 +427,15 @@ func TestSandboxScannersAndTests(t *testing.T) {
 	if byName["gitleaks"].Network || !byName["semgrep"].Network {
 		t.Errorf("gitleaks offline, semgrep needs rule download: %+v %+v", byName["gitleaks"], byName["semgrep"])
 	}
+<<<<<<< HEAD
 	waitForCondition(t, "sandbox session close", 2*time.Second, func() bool {
 		return atomic.LoadInt32(&fb.closed) != 0
 	})
+=======
+	for i := 0; i < 100 && atomic.LoadInt32(&fb.closed) == 0; i++ {
+		time.Sleep(5 * time.Millisecond)
+	}
+>>>>>>> 80bc06d (fix(pipeline): persist skipped results before status update)
 	if atomic.LoadInt32(&fb.closed) != 1 {
 		t.Errorf("session must be closed exactly once, closed %d", fb.closed)
 	}
