@@ -605,11 +605,8 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 }
 
 func (p *Pipeline) finishSkipped(ctx context.Context, rv *store.Review, gh *github.Client, canWrite bool, start time.Time, why string) error {
-	if canWrite {
-		_ = gh.SetStatus(ctx, rv.Owner, rv.Repo, rv.HeadSHA, "success", "No relevant changes, review skipped", p.link(rv.ID))
-	}
 	var final *store.Review
-	_ = p.Repo.Update(rv.ID, func(r *store.Review) {
+	if err := p.Repo.Update(rv.ID, func(r *store.Review) {
 		for i := 1; i < len(r.Stages); i++ {
 			r.Stages[i].Status, r.Stages[i].Detail = "skipped", "not needed"
 		}
@@ -617,7 +614,12 @@ func (p *Pipeline) finishSkipped(ctx context.Context, rv *store.Review, gh *gith
 		r.Status, r.Verdict, r.Summary, r.FinishedAt = "done", "SKIP", why, &t
 		r.Metrics.TotalMS = time.Since(start).Milliseconds()
 		final = r
-	})
+	}); err != nil {
+		return err
+	}
+	if canWrite {
+		_ = gh.SetStatus(ctx, rv.Owner, rv.Repo, rv.HeadSHA, "success", "Review skipped: "+why, p.link(rv.ID))
+	}
 	if final != nil && p.M != nil {
 		p.M.done(final)
 	}
