@@ -21,6 +21,20 @@ func TestDockerScriptKeepsTrailingCommentsAndExitStatus(t *testing.T) {
 	}
 }
 
+func TestDockerScriptQuotesWorkdir(t *testing.T) {
+	root := t.TempDir()
+	marker := filepath.Join(root, "injected")
+	workdir := filepath.Join(root, "work'; touch injected; #")
+	cmd := exec.Command("sh", "-c", dockerScript(workdir, "true", false))
+	cmd.Dir = root
+	_, _ = cmd.CombinedOutput()
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("workdir was interpreted as shell syntax")
+	} else if !os.IsNotExist(err) {
+		t.Fatalf("check injection marker: %v", err)
+	}
+}
+
 func TestK8sWrapperKeepsTrailingCommentsAndExitStatus(t *testing.T) {
 	script := wrapJobScript("printf 'before\\n' # trailing comment\nexit 7", true, true)
 	cmd := exec.Command("sh", "-c", script)
@@ -30,6 +44,20 @@ func TestK8sWrapperKeepsTrailingCommentsAndExitStatus(t *testing.T) {
 		!strings.Contains(string(output), "__MC_OUT_BEGIN__\nbefore\n__MC_OUT_END__") ||
 		!strings.Contains(string(output), "__MC_PEAK__=") {
 		t.Fatalf("wrapped output=%q err=%v", output, err)
+	}
+}
+
+func TestK8sExecScriptQuotesWorkdir(t *testing.T) {
+	root := t.TempDir()
+	marker := filepath.Join(root, "injected")
+	script := k8sExecScript(root, "work'; touch injected; #", "true")
+	cmd := exec.Command("sh", "-c", script)
+	cmd.Dir = root
+	_, _ = cmd.CombinedOutput()
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("workdir was interpreted as shell syntax")
+	} else if !os.IsNotExist(err) {
+		t.Fatalf("check injection marker: %v", err)
 	}
 }
 
