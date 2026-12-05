@@ -37,6 +37,7 @@ type AIComment struct {
 	Severity   string `json:"severity"`
 	Message    string `json:"message"`
 	Blocking   bool   `json:"blocking"`
+	Confidence string `json:"confidence,omitempty"`
 	Suggestion string `json:"suggestion,omitempty"`
 }
 

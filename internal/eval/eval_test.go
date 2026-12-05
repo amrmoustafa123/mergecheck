@@ -38,7 +38,7 @@ func TestPoliciesAndMetrics(t *testing.T) {
 func TestAIPolicyAndCombination(t *testing.T) {
 	rev := func(_ context.Context, c Case, _ string, _ []store.Finding) (*ai.Result, error) {
 		if c.ID == "logic" || c.ID == "evalconst" { // a model that finds the bug but also over-flags
-			return &ai.Result{Verdict: "BLOCK"}, nil
+			return &ai.Result{Verdict: "BLOCK", Comments: []store.AIComment{{Blocking: true, Confidence: "high", Message: "Concrete defect"}}}, nil
 		}
 		return &ai.Result{Verdict: "APPROVE"}, nil
 	}

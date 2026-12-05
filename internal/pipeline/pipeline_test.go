@@ -28,7 +28,7 @@ func TestDecide(t *testing.T) {
 		{"high finding", high, "passed", nil, "high", "BLOCK"},
 		{"medium passes by default", med, "passed", nil, "high", "APPROVE"},
 		{"medium blocks when configured", med, "passed", nil, "medium", "BLOCK"},
-		{"ai can block", nil, "passed", &ai.Result{Verdict: "BLOCK"}, "high", "BLOCK"},
+		{"ai can block", nil, "passed", &ai.Result{Verdict: "BLOCK", Comments: []store.AIComment{{Blocking: true, Confidence: "high"}}}, "high", "BLOCK"},
 		{"ai cannot override evidence", high, "failed", &ai.Result{Verdict: "APPROVE"}, "high", "BLOCK"},
 	}
 	for _, c := range cases {

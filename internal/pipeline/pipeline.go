@@ -809,7 +809,16 @@ func Decide(findings []store.Finding, tests string, res *ai.Result, failOn strin
 		reasons = append(reasons, "tests timed out")
 	}
 	if res != nil && res.Verdict == "BLOCK" {
-		reasons = append(reasons, "AI reviewer found a defect")
+		highConfidenceBlock := false
+		for _, comment := range res.Comments {
+			if comment.Blocking && comment.Confidence == "high" {
+				highConfidenceBlock = true
+				break
+			}
+		}
+		if highConfidenceBlock {
+			reasons = append(reasons, "AI reviewer found a defect")
+		}
 	}
 	if len(reasons) > 0 {
 		return "BLOCK", reasons
