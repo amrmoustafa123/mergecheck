@@ -213,9 +213,14 @@ func (s *k8sSession) labels(phase string) map[string]string {
 }
 
 func (s *k8sSession) Exec(ctx context.Context, st Step) (Result, error) {
-	script := shellSubshell("cd '" + workDir + "/" + strings.Trim(st.Workdir, "/") + "' || exit $?\n" + st.Script)
+	script := k8sExecScript(workDir, st.Workdir, st.Script)
 	return s.job(ctx, jobSpec{image: st.Image, script: script, env: mapOf(baseEnv(workDir, st.Env)),
 		network: st.Network, timeout: st.Timeout, memoryMB: st.MemoryMB, capture: st.CaptureStdout, trackCPU: st.TrackCPU, wrap: true})
+}
+
+func k8sExecScript(root, workdir, userScript string) string {
+	directory := root + "/" + strings.Trim(workdir, "/")
+	return shellSubshell("cd " + shellQuote(directory) + " || exit $?\n" + userScript)
 }
 
 func mapOf(kv []string) map[string]string {

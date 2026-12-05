@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -76,6 +77,10 @@ func parseCPUTime(output string) (int64, bool, string) {
 
 func shellSubshell(script string) string {
 	return "(\n" + script + "\n)"
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
 }
 
 type Session interface {
