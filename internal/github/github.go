@@ -216,8 +216,9 @@ func (c *Client) UpsertReviewComments(ctx context.Context, owner, repo string, n
 		id   int64
 		body string
 	}
-	existing := map[string]existingComment{}
-	for page := 1; page <= 5; page++ {
+	existing := map[string][]existingComment{}
+	const maxPages = 100
+	for page := 1; page <= maxPages; page++ {
 		path := fmt.Sprintf("/repos/%s/%s/pulls/%d/comments?per_page=100&page=%d", owner, repo, num, page)
 		data, err := c.do(ctx, "GET", path, "", nil)
 		if err != nil {
@@ -239,33 +240,38 @@ func (c *Client) UpsertReviewComments(ctx context.Context, owner, repo string, n
 			}
 			for _, desired := range review.Comments {
 				if desired.Marker != "" && strings.Contains(current.Body, desired.Marker) {
-					existing[desired.Marker] = existingComment{id: current.ID, body: current.Body}
+					existing[desired.Marker] = append(existing[desired.Marker], existingComment{id: current.ID, body: current.Body})
 				}
 			}
 		}
 		if len(list) < 100 {
 			break
 		}
+		if page == maxPages {
+			return fmt.Errorf("pull request has too many review comments to safely upsert")
+		}
 	}
 
 	var newComments []InlineComment
 	for _, desired := range review.Comments {
-		current, found := existing[desired.Marker]
-		if !found {
+		currentComments := existing[desired.Marker]
+		if len(currentComments) == 0 {
 			newComments = append(newComments, desired)
 			continue
 		}
-		if current.body != desired.Body {
-			path := fmt.Sprintf("/repos/%s/%s/pulls/comments/%d", owner, repo, current.id)
-			if _, err := c.do(ctx, "PATCH", path, "", map[string]string{"body": desired.Body}); err != nil {
-				return err
+		for _, current := range currentComments {
+			if current.body != desired.Body {
+				path := fmt.Sprintf("/repos/%s/%s/pulls/comments/%d", owner, repo, current.id)
+				if _, err := c.do(ctx, "PATCH", path, "", map[string]string{"body": desired.Body}); err != nil {
+					return err
+				}
 			}
 		}
 	}
-	if len(newComments) == 0 {
+	review.Comments = newComments
+	if len(newComments) == 0 && review.Body == "" && review.Event == "" {
 		return nil
 	}
-	review.Comments = newComments
 	return c.CreateReview(ctx, owner, repo, num, review)
 }
 
