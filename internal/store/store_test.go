@@ -5,7 +5,7 @@ import (
 	"testing"
 	"time"
 
-	"mergecheck/internal/testpg"
+	"mergecheck/internal/pgtest"
 )
 
 func review(id string, num int, inst int64) *Review {
@@ -136,11 +136,7 @@ func TestPostgres(t *testing.T) {
 	if dsn == "" {
 		t.Skip("set PG_TEST_DSN to run the Postgres suite")
 	}
-<<<<<<< HEAD
 	dsn = pgtest.SchemaDSN(t, dsn)
-=======
-	dsn = testpg.SchemaDSN(t, dsn)
->>>>>>> e72f7ef (test: isolate PostgreSQL integration tests in per-test schemas)
 	s, err := OpenPG(dsn)
 	if err != nil {
 		t.Fatal(err)
