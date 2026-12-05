@@ -5,7 +5,6 @@ import (
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/x509"
-	"database/sql"
 	"encoding/json"
 	"encoding/pem"
 	"io"
@@ -21,10 +20,9 @@ import (
 	"mergecheck/internal/ai"
 	"mergecheck/internal/config"
 	"mergecheck/internal/github"
+	"mergecheck/internal/pgtest"
 	"mergecheck/internal/sandbox"
 	"mergecheck/internal/store"
-
-	_ "github.com/lib/pq"
 )
 
 const diff = `diff --git a/app/config.py b/app/config.py
@@ -38,15 +36,15 @@ const diff = `diff --git a/app/config.py b/app/config.py
 
 // testRepo uses Postgres when PG_TEST_DSN is set, otherwise the file store.
 func testRepo(t *testing.T) store.Repo {
+	t.Helper()
 	if dsn := os.Getenv("PG_TEST_DSN"); dsn != "" {
-		db, _ := sql.Open("postgres", dsn)
-		_, _ = db.Exec(`DROP TABLE IF EXISTS reviews, webhook_deliveries, audit_log, schema_migrations`)
-		db.Close()
-		r, err := store.OpenPG(dsn)
+		r, err := store.OpenPG(pgtest.SchemaDSN(t, dsn))
+		if r != nil {
+			t.Cleanup(func() { r.Close() })
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { r.Close() })
 		return r
 	}
 	r, err := store.Open(t.TempDir())
