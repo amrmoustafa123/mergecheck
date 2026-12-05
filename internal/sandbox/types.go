@@ -8,6 +8,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -72,6 +73,10 @@ func parseCPUTime(output string) (int64, bool, string) {
 		return 0, false, cpuTimeMarker.ReplaceAllString(output, "")
 	}
 	return microseconds / 1000, true, cpuTimeMarker.ReplaceAllString(output, "")
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
 }
 
 type Session interface {

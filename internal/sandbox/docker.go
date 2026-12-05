@@ -168,7 +168,7 @@ func (d *Docker) run(ctx context.Context, dir string, st Step) (Result, error) {
 	if !st.Network {
 		args = append(args, "--network", "none")
 	}
-	script := "cd '/tmp/work/" + strings.Trim(st.Workdir, "/") + "' && " + st.Script
+	script := dockerExecScript("/tmp/work", st.Workdir, st.Script)
 	if st.TrackCPU {
 		before, after := cpuUsageFragments()
 		script = before + "mc_exit_trap() { mc_rc=$?; " + after + " exit \"$mc_rc\"; }; trap mc_exit_trap EXIT\n" +
@@ -246,6 +246,11 @@ func (d *Docker) run(ctx context.Context, dir string, st Step) (Result, error) {
 		}
 	}
 	return res, nil
+}
+
+func dockerExecScript(root, workdir, userScript string) string {
+	directory := root + "/" + strings.Trim(workdir, "/")
+	return "cd " + shellQuote(directory) + " && " + userScript
 }
 
 var memRe = regexp.MustCompile(`([\d.]+)\s*([A-Za-z]+)`)
