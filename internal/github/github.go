@@ -300,7 +300,7 @@ func (c *Client) UpsertReviewComments(ctx context.Context, owner, repo string, n
 		}
 	}
 	review.Comments = newComments
-	if len(newComments) == 0 && review.Body == "" && review.Event == "" {
+	if len(newComments) == 0 && review.Body == "" && (review.Event == "" || review.Event == "COMMENT") {
 		return nil
 	}
 	return c.CreateReview(ctx, owner, repo, num, review)
