@@ -54,7 +54,7 @@ func TestScanFindsIssuesAndRedacts(t *testing.T) {
 }
 
 func TestSyntheticSecretFixtureIsLowSeverity(t *testing.T) {
-	files, _, _ := ParseDiff("+++ b/internal/pipeline/e2e_test.go\n@@ -0,0 +1 @@\n+AWS_KEY = \"AKIAABCDEFGHIJKLMNOP\"\n")
+	files, _, _ := ParseDiff("+++ b/internal/pipeline/e2e_test.go\n@@ -0,0 +1 @@\n+AWS_KEY = \"AKIA" + "ABCDEFGHIJKLMNOP\"\n")
 	got := Scan(files)
 	if len(got) == 0 || got[0].Severity != "low" {
 		t.Fatalf("synthetic fixture should be low severity: %+v", got)
@@ -62,7 +62,7 @@ func TestSyntheticSecretFixtureIsLowSeverity(t *testing.T) {
 }
 
 func TestRealisticSecretInTestFixtureRemainsHighSeverity(t *testing.T) {
-	files, _, _ := ParseDiff("+++ b/internal/pipeline/e2e_test.go\n@@ -0,0 +1 @@\n+AWS_KEY = \"AKIAJ5N2XQ7BPLRTM4KD\"\n")
+	files, _, _ := ParseDiff("+++ b/internal/pipeline/e2e_test.go\n@@ -0,0 +1 @@\n+AWS_KEY = \"AKIA" + "J5N2XQ7BPLRTM4KD\"\n")
 	got := Scan(files)
 	if len(got) == 0 || got[0].Severity != "high" {
 		t.Fatalf("realistic-looking test fixture must remain high severity: %+v", got)

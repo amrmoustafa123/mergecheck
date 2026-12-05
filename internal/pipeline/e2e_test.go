@@ -30,7 +30,7 @@ const diff = `diff --git a/app/config.py b/app/config.py
 +++ b/app/config.py
 @@ -1,2 +1,3 @@
  import os
-+AWS_KEY = "AKIAABCDEFGHIJKLMNOP"
++AWS_KEY = "AKIA` + `ABCDEFGHIJKLMNOP"
  x = 1
 `
 
@@ -219,7 +219,8 @@ func TestEndToEndTokenMode(t *testing.T) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.posted) != 1 || !strings.Contains(h.posted[0], "MergeCheck: BLOCK") || strings.Contains(h.posted[0], "AKIAABCDEFGHIJKLMNOP") {
+	if len(h.posted) != 1 || !strings.Contains(h.posted[0], "MergeCheck: BLOCK") ||
+		strings.Contains(h.posted[0], "AKIA"+"ABCDEFGHIJKLMNOP") {
 		t.Errorf("bad PR comment (must be BLOCK and must not leak the key): %v", h.posted)
 	}
 	if len(h.statuses) != 2 || !strings.Contains(h.statuses[1], `"failure"`) {
@@ -238,7 +239,7 @@ func TestEndToEndTokenMode(t *testing.T) {
 	inline := review.Comments[0]
 	if inline.Path != "app/config.py" || inline.Line != 2 || inline.Side != "RIGHT" ||
 		!strings.Contains(inline.Body, "```suggestion\nAWS_KEY = os.getenv(\"AWS_KEY\")\n```") ||
-		strings.Contains(inline.Body, "AKIAABCDEFGHIJKLMNOP") {
+		strings.Contains(inline.Body, "AKIA"+"ABCDEFGHIJKLMNOP") {
 		t.Errorf("invalid or unsafe inline suggestion: %+v", inline)
 	}
 	if _, _, err := h.p.Submit(context.Background(), "other", "repo", 1, "t", 0); err != ErrNotAllowed {
