@@ -291,7 +291,10 @@ func TestMetricsAndHealth(t *testing.T) {
 }
 
 func TestHealthJSON(t *testing.T) {
-	srv, _, _ := newServer(t, nil)
+	srv, _, _ := newServer(t, func(c *config.Config) {
+		c.Backend = "docker"
+		c.Workers = 2
+	})
 	res, err := http.Get(srv.URL + "/healthz/json")
 	if err != nil {
 		t.Fatal(err)
@@ -299,6 +302,20 @@ func TestHealthJSON(t *testing.T) {
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200, got %d", res.StatusCode)
+	}
+	var health struct {
+		Status  string `json:"status"`
+		Backend string `json:"backend"`
+		Workers int    `json:"workers"`
+	}
+	if err := json.NewDecoder(res.Body).Decode(&health); err != nil {
+		t.Fatalf("decode health response: %v", err)
+	}
+	if health.Status != "ok" || health.Backend != "docker" || health.Workers != 2 {
+		t.Errorf("health response = %+v", health)
+	}
+}
+
 func TestVersion(t *testing.T) {
 	srv, _, _ := newServer(t, func(c *config.Config) {
 		c.BuildTime = "2026-12-03T03:00:00Z"
