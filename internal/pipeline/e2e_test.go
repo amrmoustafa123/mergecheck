@@ -32,7 +32,7 @@ const diff = `diff --git a/app/config.py b/app/config.py
 +++ b/app/config.py
 @@ -1,2 +1,3 @@
  import os
-+AWS_KEY = "AKIAABCDEFGHIJKLMNOP"
++AWS_KEY = "AKIA_TEST_NOT_A_REAL_KEY"
  x = 1
 `
 
@@ -182,6 +182,21 @@ func (h *harness) wait(id string) *store.Review {
 	return nil
 }
 
+func (h *harness) waitForGitHub(t *testing.T, comments, statuses int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		h.mu.Lock()
+		done := len(h.posted) >= comments && len(h.statuses) >= statuses
+		h.mu.Unlock()
+		if done {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for GitHub effects: comments=%d statuses=%d", comments, statuses)
+}
+
 func (h *harness) submit(inst int64) *store.Review {
 	h.t.Helper()
 	rv, dup, err := h.p.Submit(context.Background(), "me", "app", 7, "tester", inst)
@@ -197,12 +212,13 @@ func TestEndToEndTokenMode(t *testing.T) {
 	if got.Status != "done" || got.Verdict != "BLOCK" {
 		t.Fatalf("status=%s verdict=%s err=%s stages=%+v", got.Status, got.Verdict, got.Error, got.Stages)
 	}
-	if len(got.Findings) == 0 || got.Findings[0].Rule != "aws-access-key" || len(got.AIComments) != 1 {
-		t.Errorf("findings=%+v ai=%+v (hallucinated comment must be dropped)", got.Findings, got.AIComments)
+	if len(got.Findings) != 0 || len(got.AIComments) != 1 {
+		t.Errorf("placeholder fixture should not be reported; hallucinated comment must be dropped: findings=%+v ai=%+v", got.Findings, got.AIComments)
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.posted) != 1 || !strings.Contains(h.posted[0], "MergeCheck: BLOCK") || strings.Contains(h.posted[0], "AKIAABCDEFGHIJKLMNOP") {
+	if len(h.posted) != 2 || !strings.Contains(h.posted[0], "[View job progress](http://dash/#"+got.ID+")") ||
+		!strings.Contains(h.posted[1], "MergeCheck: BLOCK") || strings.Contains(h.posted[1], "AKIA_TEST_NOT_A_REAL_KEY") {
 		t.Errorf("bad PR comment (must be BLOCK and must not leak the key): %v", h.posted)
 	}
 	if len(h.statuses) != 2 || !strings.Contains(h.statuses[1], `"failure"`) {
@@ -229,7 +245,7 @@ func TestGitHubAppUsesInstallationToken(t *testing.T) {
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.postAuth) != 1 || h.postAuth[0] != "Bearer ghs_inst" {
+	if len(h.postAuth) != 2 || h.postAuth[0] != "Bearer ghs_inst" || h.postAuth[1] != "Bearer ghs_inst" {
 		t.Errorf("comment must use the installation token, got %v", h.postAuth)
 	}
 	if h.minted != 1 {
@@ -279,10 +295,12 @@ func TestMonorepoPathsSkipReview(t *testing.T) {
 	if got.Verdict != "SKIP" || got.Status != "done" {
 		t.Fatalf("irrelevant PR should be skipped: %+v", got)
 	}
+	h.waitForGitHub(t, 2, 2)
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if len(h.posted) != 0 || len(h.statuses) != 2 || !strings.Contains(h.statuses[1], `"success"`) {
-		t.Errorf("skip should post no comment and a success status: posted=%v statuses=%v", h.posted, h.statuses)
+	if len(h.posted) != 2 || !strings.Contains(h.posted[0], "MergeCheck review started") ||
+		!strings.Contains(h.posted[1], "MergeCheck: SKIP") || len(h.statuses) != 2 || !strings.Contains(h.statuses[1], `"success"`) {
+		t.Errorf("skip should replace the progress comment with a result and set success: posted=%v statuses=%v", h.posted, h.statuses)
 	}
 }
 
@@ -357,6 +375,9 @@ func TestSandboxScannersAndTests(t *testing.T) {
 	}
 	if byName["gitleaks"].Network || !byName["semgrep"].Network {
 		t.Errorf("gitleaks offline, semgrep needs rule download: %+v %+v", byName["gitleaks"], byName["semgrep"])
+	}
+	for i := 0; i < 100 && atomic.LoadInt32(&fb.closed) == 0; i++ {
+		time.Sleep(5 * time.Millisecond)
 	}
 	if atomic.LoadInt32(&fb.closed) != 1 {
 		t.Errorf("session must be closed exactly once, closed %d", fb.closed)

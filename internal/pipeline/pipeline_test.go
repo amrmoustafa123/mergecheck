@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"mergecheck/internal/ai"
+	"mergecheck/internal/github"
 	"mergecheck/internal/store"
 )
 
@@ -44,6 +45,15 @@ func TestRenderComment(t *testing.T) {
 	for _, want := range []string{"<!-- mergecheck -->", "MergeCheck: BLOCK", "`a.go:3`", "x \\| y", "_(gitleaks)_", "abcdef1", "[Full report]"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("comment missing %q:\n%s", want, out)
+		}
+	}
+}
+
+func TestRenderStartedCommentIncludesReviewJobLink(t *testing.T) {
+	out := RenderStartedComment("https://mergecheck.example/#review-123")
+	for _, want := range []string{github.Marker, "review started", "[View job progress](https://mergecheck.example/#review-123)"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("started comment missing %q:\n%s", want, out)
 		}
 	}
 }

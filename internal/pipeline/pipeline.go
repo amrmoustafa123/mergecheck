@@ -288,6 +288,9 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 	target := p.link(id)
 	if canWrite {
 		_ = gh.SetStatus(ctx, rv.Owner, rv.Repo, rv.HeadSHA, "pending", "MergeCheck review in progress", target)
+		if url, err := gh.UpsertComment(ctx, rv.Owner, rv.Repo, rv.Number, RenderStartedComment(target)); err == nil {
+			_ = p.Repo.Update(id, func(r *store.Review) { r.CommentURL = url })
+		}
 	}
 
 	var fatal error
@@ -606,7 +609,7 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 
 func (p *Pipeline) finishSkipped(ctx context.Context, rv *store.Review, gh *github.Client, canWrite bool, start time.Time, why string) error {
 	var final *store.Review
-	_ = p.Repo.Update(rv.ID, func(r *store.Review) {
+	if err := p.Repo.Update(rv.ID, func(r *store.Review) {
 		for i := 1; i < len(r.Stages); i++ {
 			r.Stages[i].Status, r.Stages[i].Detail = "skipped", "not needed"
 		}
@@ -614,9 +617,16 @@ func (p *Pipeline) finishSkipped(ctx context.Context, rv *store.Review, gh *gith
 		r.Status, r.Verdict, r.Summary, r.FinishedAt = "done", "SKIP", why, &t
 		r.Metrics.TotalMS = time.Since(start).Milliseconds()
 		final = r
-	})
+	}); err != nil {
+		return err
+	}
 	if canWrite {
-		_ = gh.SetStatus(ctx, rv.Owner, rv.Repo, rv.HeadSHA, "success", "No relevant changes, review skipped", p.link(rv.ID))
+		_ = gh.SetStatus(ctx, rv.Owner, rv.Repo, rv.HeadSHA, "success", "Review skipped: "+why, p.link(rv.ID))
+		if final != nil {
+			if url, err := gh.UpsertComment(ctx, rv.Owner, rv.Repo, rv.Number, RenderComment(final, p.link(rv.ID))); err == nil {
+				_ = p.Repo.Update(rv.ID, func(r *store.Review) { r.CommentURL = url })
+			}
+		}
 	}
 	if final != nil && p.M != nil {
 		p.M.done(final)
