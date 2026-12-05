@@ -85,19 +85,29 @@ func ParseDiff(diff string) (files []FileDiff, adds, dels int) {
 	return
 }
 
-// Annotate renders the diff with new-file line numbers so a reviewer (human or
-// model) can point at exact lines. Output is cut off at maxBytes.
-func Annotate(diff string, maxBytes int) string {
-	var b strings.Builder
-	truncated := false
+// DiffMap maps filePath -> lineNumber -> exists
+type DiffMap map[string]map[int]bool
+
+// GetDiffMap parses the diff and returns a map of all lines present in the RIGHT side.
+func GetDiffMap(diff string) DiffMap {
+	m := make(DiffMap)
+	var curPath string
+
 	walk(diff, func(e event) {
-		if truncated {
-			return
+		switch e.Kind {
+		case 'F':
+			curPath = e.Path
+			if _, ok := m[curPath]; !ok {
+				m[curPath] = make(map[int]bool)
+			}
+		case '+', ' ':
+			if curPath != "" && e.Line > 0 {
+				m[curPath][e.Line] = true
+			}
 		}
-		if b.Len() > maxBytes {
-			truncated = true
-			b.WriteString("\n[diff truncated]\n")
-			return
+	})
+	return m
+}
 		}
 		switch e.Kind {
 		case 'F':

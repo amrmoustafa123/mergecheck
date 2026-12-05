@@ -188,14 +188,23 @@ func (c *Client) UpsertComment(ctx context.Context, owner, repo string, num int,
 	return out.HTMLURL, nil
 }
 
-// SetStatus sets the "mergecheck" commit status (pending|success|failure|error).
-func (c *Client) SetStatus(ctx context.Context, owner, repo, sha, state, desc, target string) error {
-	if len(desc) > 140 {
-		desc = desc[:139] + "…"
-	}
-	_, err := c.do(ctx, "POST", fmt.Sprintf("/repos/%s/%s/statuses/%s", owner, repo, sha), "", map[string]string{
-		"state": state, "description": desc, "context": "mergecheck", "target_url": target,
-	})
+type InlineComment struct {
+	Path string `json:"path"`
+	Line int    `json:"line"`
+	Side string `json:"side"` // Always "RIGHT" for new code
+	Body string `json:"body"`
+}
+
+type ReviewRequest struct {
+	CommitID string          `json:"commit_id"`
+	Body     string          `json:"body"`
+	Event    string          `json:"event"` // "COMMENT", "APPROVE", or "REQUEST_CHANGES"
+	Comments []InlineComment `json:"comments"`
+}
+
+func (c *Client) CreateReview(ctx context.Context, owner, repo string, num int, req ReviewRequest) error {
+	path := fmt.Sprintf("/repos/%s/%s/pulls/%d/reviews", owner, repo, num)
+	_, err := c.do(ctx, "POST", path, "", req)
 	return err
 }
 
