@@ -91,6 +91,11 @@ func prompt(in Input) string {
 	return b.String()
 }
 
+// ErrRetryable signals a transient AI failure that should be retried by the pipeline.
+type ErrRetryable struct{ error }
+func (e ErrRetryable) Error() string { return e.error.Error() }
+func (e ErrRetryable) Unwrap() error { return e.error }
+
 // Review calls Gemini once (with one retry on rate limits or 5xx) and validates the reply.
 func (c *Client) Review(ctx context.Context, in Input) (Result, error) {
 	body, _ := json.Marshal(map[string]any{
@@ -128,7 +133,7 @@ func (c *Client) Review(ctx context.Context, in Input) (Result, error) {
 		} `json:"candidates"`
 	}
 	if err := json.Unmarshal(raw, &api); err != nil || len(api.Candidates) == 0 || len(api.Candidates[0].Content.Parts) == 0 {
-		return Result{}, fmt.Errorf("gemini: empty or malformed response")
+		return Result{}, ErrRetryable{fmt.Errorf("gemini: empty or malformed response")}
 	}
 	return parse(api.Candidates[0].Content.Parts[0].Text)
 }

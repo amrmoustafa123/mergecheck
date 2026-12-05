@@ -38,7 +38,11 @@ type retryableError struct{ error }
 
 func (r retryableError) Unwrap() error { return r.error }
 func retryable(err error) error        { return retryableError{err} }
-func isRetryable(err error) bool       { var r retryableError; return errors.As(err, &r) }
+func isRetryable(err error) bool {
+	var r retryableError
+	var a ai.ErrRetryable
+	return errors.As(err, &r) || errors.As(err, &a)
+}
 
 type Pipeline struct {
 	Cfg  config.Config
@@ -519,16 +523,28 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 		return "done", "passed"
 	})
 
-	// 5. AI review (optional).
+// 5. AI review (optional).
 	var aiRes *ai.Result
 	step(4, func() (string, string) {
 		if !p.AI.Enabled() {
 			return "skipped", "no GEMINI_API_KEY, using rules-only verdict"
 		}
+		// If the AI review was already successfully completed, skip.
+		// Note: The UI can trigger a retry by clearing r.AIModel/r.AIComments.
+		if rv.AIModel != "" && rv.AIModel != "rules-only" {
+			aiRes = &ai.Result{Verdict: rv.Verdict, Summary: rv.Summary, Comments: rv.AIComments}
+			return "done", "already completed"
+		}
+		
 		res, err := p.AI.Review(ctx, ai.Input{Repo: rv.Owner + "/" + rv.Repo, Number: rv.Number, Title: rv.Title,
 			Author: rv.Author, AnnotatedDiff: scan.Annotate(diff, 60_000), Findings: findings,
 			TestsStatus: testsStatus, TestOutput: testOut})
 		if err != nil {
+			// If it's a retryable transient error, return it so the whole pipeline retries.
+			if _, ok := err.(ai.ErrRetryable); ok {
+				return "failed", err.Error()
+			}
+			// For permanent errors, return "failed" but don't cause a pipeline retry.
 			return "failed", err.Error() + " (falling back to rules-only verdict)"
 		}
 		aiRes = &res

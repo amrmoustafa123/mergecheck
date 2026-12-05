@@ -55,6 +55,7 @@ func New(cfg config.Config, repo store.Repo, p *pipeline.Pipeline, reg *metrics.
 	mux.HandleFunc("GET /api/stats", s.guard(s.stats))
 	mux.HandleFunc("GET /api/audit", s.guard(s.auditLog))
 	mux.HandleFunc("POST /api/reviews", s.guard(s.submit))
+	mux.HandleFunc("POST /api/reviews/{id}/retry-ai", s.guard(s.retryAI))
 	mux.HandleFunc("POST /webhook/github", s.webhook)
 	return secure(logging(mux))
 }
@@ -144,9 +145,17 @@ func (s *Server) auditLog(w http.ResponseWriter, _ *http.Request, sess Session) 
 	writeJSON(w, 200, map[string]any{"entries": s.repo.AuditList(200)})
 }
 
-func (s *Server) submit(w http.ResponseWriter, r *http.Request, sess Session) {
-	if mt, _, _ := mime.ParseMediaType(r.Header.Get("Content-Type")); mt != "application/json" {
-		writeJSON(w, 415, map[string]string{"error": "Content-Type must be application/json"}) // blocks cross-site form posts
+func (s *Server) retryAI(w http.ResponseWriter, r *http.Request, sess Session) {
+	rv, ok := s.repo.Get(r.PathValue("id"))
+	if !ok || !scopeOf(sess).Allows(rv) {
+		writeJSON(w, 404, map[string]string{"error": "review not found"})
+		return
+	}
+	_ = s.repo.Update(rv.ID, func(r *store.Review) {
+		r.Status, r.AIModel, r.AIComments = "queued", "", nil
+	})
+	writeJSON(w, 200, map[string]string{"status": "queued"})
+}
 		return
 	}
 	var in struct {
