@@ -162,7 +162,7 @@ func (h *harness) serve(w http.ResponseWriter, r *http.Request) {
 		w.Write([]byte(`{}`))
 	case strings.HasPrefix(p, "/gemini/"):
 		reply, _ := json.Marshal(map[string]any{"verdict": "BLOCK", "summary": "Hardcoded AWS key.", "comments": []map[string]any{
-			{"file": "app/config.py", "line": 2, "severity": "high", "message": "Move the key to an environment variable.", "blocking": true, "suggestion": "AWS_KEY = os.getenv(\"AWS_KEY\")"},
+			{"file": "app/config.py", "line": 2, "severity": "high", "message": "Move the key to an environment variable.", "blocking": true, "confidence": "high", "suggestion": "AWS_KEY = os.getenv(\"AWS_KEY\")"},
 			{"file": "not/in/diff.py", "line": 1, "severity": "low", "message": "hallucinated", "blocking": false, "suggestion": "x = 1"}}})
 		out, _ := json.Marshal(map[string]any{"candidates": []any{map[string]any{"content": map[string]any{"parts": []any{map[string]string{"text": string(reply)}}}}}})
 		w.Write(out)
