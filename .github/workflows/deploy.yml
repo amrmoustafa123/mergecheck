@@ -16,8 +16,31 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  build:
+  verify-main:
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      current: ${{ steps.main.outputs.current }}
+    steps:
+      - name: Verify the tested commit is still main
+        id: main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CI_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          main_sha="$(gh api "repos/${GITHUB_REPOSITORY}/git/ref/heads/main" --jq '.object.sha')"
+          if [[ "$main_sha" != "$CI_SHA" ]]; then
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Main advanced after this CI run; skipping stale deployment."
+            exit 0
+          fi
+          echo "current=true" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: verify-main
+    if: needs.verify-main.outputs.current == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
