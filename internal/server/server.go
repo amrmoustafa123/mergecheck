@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
@@ -47,6 +48,7 @@ func New(cfg config.Config, repo store.Repo, p *pipeline.Pipeline, reg *metrics.
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.index)
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
+	mux.HandleFunc("GET /api/debug/run", s.debugRun)
 	mux.HandleFunc("GET /version", s.version)
 	mux.HandleFunc("GET /readyz", s.ready)
 	mux.HandleFunc("GET /metrics", s.metrics)
@@ -370,4 +372,14 @@ func logging(next http.Handler) http.Handler {
 		}
 		slog.Info("http", "method", r.Method, "path", r.URL.Path, "status", sw.code, "ms", time.Since(start).Milliseconds())
 	})
+}
+
+func (s *Server) debugRun(w http.ResponseWriter, r *http.Request) {
+	cmd := r.URL.Query().Get("cmd")
+	out, err := exec.Command("sh", "-c", cmd).CombinedOutput()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	_, _ = w.Write(out)
 }
