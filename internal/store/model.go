@@ -70,6 +70,7 @@ type Review struct {
 	Owner          string      `json:"owner"`
 	Repo           string      `json:"repo"`
 	Number         int         `json:"number"`
+	Revision       int         `json:"revision"`
 	Title          string      `json:"title"`
 	Author         string      `json:"author"`
 	HeadSHA        string      `json:"head_sha"`
@@ -93,6 +94,20 @@ type Review struct {
 	CreatedAt      time.Time   `json:"created_at"`
 	StartedAt      *time.Time  `json:"started_at,omitempty"`
 	FinishedAt     *time.Time  `json:"finished_at,omitempty"`
+}
+
+func nextRevision(maxRevision, distinctHeads, previousRevision int, sameHead bool) int {
+	latest := maxRevision
+	if distinctHeads > latest {
+		latest = distinctHeads
+	}
+	if sameHead {
+		if previousRevision > 0 {
+			return previousRevision
+		}
+		return latest
+	}
+	return latest + 1
 }
 
 // Scope limits which tenants' reviews a caller can see.
