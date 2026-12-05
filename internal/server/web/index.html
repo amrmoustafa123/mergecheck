@@ -399,6 +399,7 @@ function renderInsightRepo(){
   select.innerHTML='<option value="">All repositories</option>'+repos.map(r=>`<option value="${esc(r)}">${esc(r)}</option>`).join('');
   if(repos.includes(current))select.value=current;
 }
+}
 
 function verdictName(r){
   if(r.status==='error')return 'Error';
