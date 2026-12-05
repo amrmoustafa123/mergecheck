@@ -251,10 +251,10 @@ var unit = map[string]float64{"B": 1, "KiB": 1 << 10, "MiB": 1 << 20, "GiB": 1 <
 // parseMem converts docker stats output like "12.5MiB / 512MiB" to MiB.
 func dockerScript(workdir, userScript string, trackCPU bool) string {
 	if !trackCPU {
-		return "cd '" + workdir + "' && " + userScript
+		return "cd " + shellQuote(workdir) + " && " + userScript
 	}
 	before, after := cpuUsageFragments()
-	script := shellSubshell("cd '" + workdir + "' || exit $?\n" + userScript)
+	script := shellSubshell("cd " + shellQuote(workdir) + " || exit $?\n" + userScript)
 	return before + "\n" + script + "\nmc_rc=$?\n" + after + "\nexit \"$mc_rc\"\n"
 }
 
