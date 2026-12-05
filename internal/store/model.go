@@ -41,17 +41,27 @@ type AIComment struct {
 }
 
 type Metrics struct {
-	TotalMS      int64   `json:"total_ms"`
-	Language     string  `json:"language,omitempty"`
-	TestCommand  string  `json:"test_command,omitempty"`
-	TestsStatus  string  `json:"tests_status"` // passed|failed|timeout|skipped|error
-	TestMS       int64   `json:"test_ms"`
-	PeakMemMB    float64 `json:"peak_mem_mb"`
-	CPUTimeMS    int64   `json:"cpu_time_ms"`
-	CPUTracked   bool    `json:"cpu_tracked"`
-	FilesChanged int     `json:"files_changed"`
-	Additions    int     `json:"additions"`
-	Deletions    int     `json:"deletions"`
+	TotalMS       int64    `json:"total_ms"`
+	Language      string   `json:"language,omitempty"`
+	TestCommand   string   `json:"test_command,omitempty"`
+	TestsStatus   string   `json:"tests_status"` // passed|failed|timeout|skipped|error
+	TestMS        int64    `json:"test_ms"`
+	PeakMemMB     float64  `json:"peak_mem_mb"`
+	CPUTimeMS     int64    `json:"cpu_time_ms"`
+	CPUTracked    bool     `json:"cpu_tracked"`
+	LoadStatus    string   `json:"load_status,omitempty"` // passed|failed|timeout|skipped
+	LoadMS        int64    `json:"load_ms,omitempty"`
+	LoadRequests  int64    `json:"load_requests,omitempty"`
+	LoadErrors    int64    `json:"load_errors,omitempty"`
+	LoadRPS       float64  `json:"load_rps,omitempty"`
+	LoadP50MS     int64    `json:"load_p50_ms,omitempty"`
+	LoadP95MS     int64    `json:"load_p95_ms,omitempty"`
+	LoadP99MS     int64    `json:"load_p99_ms,omitempty"`
+	LoadMaxMS     int64    `json:"load_max_ms,omitempty"`
+	SecurityScans []string `json:"security_scans,omitempty"`
+	FilesChanged  int      `json:"files_changed"`
+	Additions     int      `json:"additions"`
+	Deletions     int      `json:"deletions"`
 }
 
 type Review struct {

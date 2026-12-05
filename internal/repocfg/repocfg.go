@@ -13,6 +13,7 @@ import (
 )
 
 type LoadTest struct {
+	Image   string
 	Command string
 	Timeout time.Duration
 }
@@ -304,9 +305,10 @@ func Parse(src []byte) (*Config, error) {
 		return nil, fmt.Errorf("test must be a mapping")
 	}
 	if l, ok := raw["load_test"].(map[string]any); ok {
-		if err := known(l, "load_test", "command", "timeout"); err != nil {
+		if err := known(l, "load_test", "image", "command", "timeout"); err != nil {
 			return nil, err
 		}
+		c.LoadTest.Image, _ = str(l, "image", "load_test.")
 		c.LoadTest.Command, _ = str(l, "command", "load_test.")
 		if ts, _ := str(l, "timeout", "load_test."); ts != "" {
 			d, err := time.ParseDuration(ts)
