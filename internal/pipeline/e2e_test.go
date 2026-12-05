@@ -180,6 +180,21 @@ func (h *harness) wait(id string) *store.Review {
 	return nil
 }
 
+func (h *harness) waitForGitHub(t *testing.T, comments, statuses int) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		h.mu.Lock()
+		done := len(h.posted) >= comments && len(h.statuses) >= statuses
+		h.mu.Unlock()
+		if done {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for GitHub effects: comments=%d statuses=%d", comments, statuses)
+}
+
 func (h *harness) submit(inst int64) *store.Review {
 	h.t.Helper()
 	rv, dup, err := h.p.Submit(context.Background(), "me", "app", 7, "tester", inst)
@@ -277,6 +292,7 @@ func TestMonorepoPathsSkipReview(t *testing.T) {
 	if got.Verdict != "SKIP" || got.Status != "done" {
 		t.Fatalf("irrelevant PR should be skipped: %+v", got)
 	}
+	h.waitForGitHub(t, 0, 2)
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.posted) != 0 || len(h.statuses) != 2 || !strings.Contains(h.statuses[1], `"success"`) {
@@ -355,6 +371,9 @@ func TestSandboxScannersAndTests(t *testing.T) {
 	}
 	if byName["gitleaks"].Network || !byName["semgrep"].Network {
 		t.Errorf("gitleaks offline, semgrep needs rule download: %+v %+v", byName["gitleaks"], byName["semgrep"])
+	}
+	for i := 0; i < 100 && atomic.LoadInt32(&fb.closed) == 0; i++ {
+		time.Sleep(5 * time.Millisecond)
 	}
 	if atomic.LoadInt32(&fb.closed) != 1 {
 		t.Errorf("session must be closed exactly once, closed %d", fb.closed)
