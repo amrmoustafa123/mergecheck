@@ -93,6 +93,7 @@ func prompt(in Input) string {
 
 // ErrRetryable signals a transient AI failure that should be retried by the pipeline.
 type ErrRetryable struct{ error }
+
 func (e ErrRetryable) Error() string { return e.error.Error() }
 func (e ErrRetryable) Unwrap() error { return e.error }
 
