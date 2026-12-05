@@ -1,19 +1,82 @@
 name: Release Please
 on:
-  push:
-    branches:
-      - main
+  workflow_run:
+    workflows: [ci]
+    types: [completed]
+    branches: [main]
+
+concurrency:
+  group: mergecheck-release
+  cancel-in-progress: false
 
 jobs:
   release-please:
+    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
     steps:
+      - name: Verify main has no untested code changes
+        id: current-main
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          CI_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: |
+          comparison="$(gh api "repos/${GITHUB_REPOSITORY}/compare/${CI_SHA}...main" --jq '{status, files: [.files[].filename]}')"
+          status="$(jq -r '.status' <<<"$comparison")"
+          only_deploy_files="$(jq -r '[.files[] | startswith("deploy/k8s/") or startswith("deploy/argocd/")] | all' <<<"$comparison")"
+          if [[ "$status" == "identical" || ( "$status" == "ahead" && "$only_deploy_files" == "true" ) ]]; then
+            echo "safe=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "safe=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Main advanced beyond the successful CI commit; release will wait for CI on the latest commit."
+          fi
+
       - uses: google-github-actions/release-please-action@v4
-        id: release
+        id: prepare
+        if: steps.current-main.outputs.safe == 'true'
         with:
           token: ${{ secrets.GITHUB_TOKEN }}
           release-type: go
           package-name: mergecheck
+
+      - name: Merge release pull request
+        if: steps.current-main.outputs.safe == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          pr_number="$(gh pr list --base main --state open --json number,headRefName \
+            --jq '.[] | select(.headRefName | startswith("release-please--branches--main")) | .number' | head -n 1)"
+          if [ -n "$pr_number" ]; then
+            gh pr merge "$pr_number" --squash --delete-branch
+          fi
+
+      - uses: google-github-actions/release-please-action@v4
+        id: finalize
+        if: steps.current-main.outputs.safe == 'true'
+        with:
+          token: ${{ secrets.GITHUB_TOKEN }}
+          release-type: go
+          package-name: mergecheck
+
+      - uses: actions/checkout@v4
+        if: steps.prepare.outputs.release_created == 'true' || steps.finalize.outputs.release_created == 'true'
+        with:
+          ref: ${{ steps.finalize.outputs.tag_name || steps.prepare.outputs.tag_name }}
+
+      - uses: actions/setup-go@v5
+        if: steps.prepare.outputs.release_created == 'true' || steps.finalize.outputs.release_created == 'true'
+        with:
+          go-version-file: go.mod
+
+      - name: Build Linux release binary
+        if: steps.prepare.outputs.release_created == 'true' || steps.finalize.outputs.release_created == 'true'
+        run: CGO_ENABLED=0 go build -trimpath -o mergecheck ./cmd/mergecheck
+
+      - name: Upload binary to GitHub release
+        if: steps.prepare.outputs.release_created == 'true' || steps.finalize.outputs.release_created == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ steps.finalize.outputs.tag_name || steps.prepare.outputs.tag_name }}
+        run: gh release upload "$TAG_NAME" mergecheck --clobber
