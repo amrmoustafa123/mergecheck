@@ -5,10 +5,61 @@ import (
 	"errors"
 	"math"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
+
+func TestDockerScriptKeepsTrailingCommentsAndExitStatus(t *testing.T) {
+	script := dockerScript(t.TempDir(), "printf 'before\\n' # trailing comment\nexit 7", true)
+	cmd := exec.Command("sh", "-c", script)
+	output, err := cmd.CombinedOutput()
+	exitErr, ok := err.(*exec.ExitError)
+	if !ok || exitErr.ExitCode() != 7 || !strings.Contains(string(output), "before\n") {
+		t.Fatalf("subshell output=%q err=%v", output, err)
+	}
+}
+
+func TestDockerScriptQuotesWorkdir(t *testing.T) {
+	root := t.TempDir()
+	marker := filepath.Join(root, "injected")
+	workdir := filepath.Join(root, "work'; touch injected; #")
+	cmd := exec.Command("sh", "-c", dockerScript(workdir, "true", false))
+	cmd.Dir = root
+	_, _ = cmd.CombinedOutput()
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("workdir was interpreted as shell syntax")
+	} else if !os.IsNotExist(err) {
+		t.Fatalf("check injection marker: %v", err)
+	}
+}
+
+func TestK8sWrapperKeepsTrailingCommentsAndExitStatus(t *testing.T) {
+	script := wrapJobScript("printf 'before\\n' # trailing comment\nexit 7", true, true)
+	cmd := exec.Command("sh", "-c", script)
+	output, err := cmd.CombinedOutput()
+	exitErr, ok := err.(*exec.ExitError)
+	if !ok || exitErr.ExitCode() != 7 ||
+		!strings.Contains(string(output), "__MC_OUT_BEGIN__\nbefore\n__MC_OUT_END__") ||
+		!strings.Contains(string(output), "__MC_PEAK__=") {
+		t.Fatalf("wrapped output=%q err=%v", output, err)
+	}
+}
+
+func TestK8sExecScriptQuotesWorkdir(t *testing.T) {
+	root := t.TempDir()
+	marker := filepath.Join(root, "injected")
+	script := k8sExecScript(root, "work'; touch injected; #", "true")
+	cmd := exec.Command("sh", "-c", script)
+	cmd.Dir = root
+	_, _ = cmd.CombinedOutput()
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("workdir was interpreted as shell syntax")
+	} else if !os.IsNotExist(err) {
+		t.Fatalf("check injection marker: %v", err)
+	}
+}
 
 type fakeFS map[string]string // path -> contents; "" key lists root
 
@@ -37,6 +88,16 @@ func TestParseMem(t *testing.T) {
 		if got := parseMem(in); math.Abs(got-want) > 0.01 {
 			t.Errorf("parseMem(%q)=%v want %v", in, got, want)
 		}
+	}
+}
+
+func TestParseCPUTime(t *testing.T) {
+	got, tracked, output := parseCPUTime("test output\n__MC_CPU_US__=2500000\n")
+	if !tracked || got != 2500 || output != "test output\n" {
+		t.Fatalf("CPU time parse = %d, %v, %q", got, tracked, output)
+	}
+	if got, tracked, output = parseCPUTime("test output\n"); tracked || got != 0 || output != "test output\n" {
+		t.Fatalf("missing CPU time marker = %d, %v, %q", got, tracked, output)
 	}
 }
 

@@ -5,7 +5,10 @@ package sandbox
 
 import (
 	"context"
+	"regexp"
 	"sort"
+	"strconv"
+	"strings"
 	"time"
 )
 
@@ -26,18 +29,58 @@ type Step struct {
 	Network       bool // dependency installs and rule downloads only; tests never get it
 	Persist       bool // keep filesystem changes (installed dependencies) for later steps
 	TrackMem      bool
+	TrackCPU      bool
 	CaptureStdout bool // return stdout separately (scanner JSON)
 	MemoryMB      int  // 0 = backend default
 	Timeout       time.Duration
 }
 
 type Result struct {
-	ExitCode  int
-	TimedOut  bool
-	Duration  time.Duration
-	PeakMemMB float64
-	Output    string // tail of the combined console output
-	Stdout    []byte // only when Step.CaptureStdout
+	ExitCode   int
+	TimedOut   bool
+	Duration   time.Duration
+	PeakMemMB  float64
+	CPUTimeMS  int64
+	CPUTracked bool
+	Output     string // tail of the combined console output
+	Stdout     []byte // only when Step.CaptureStdout
+}
+
+var cpuTimeMarker = regexp.MustCompile(`(?m)^__MC_CPU_US__=(\d+)\r?\n?`)
+
+func cpuUsageFragments() (string, string) {
+	before := `mc_cpu_usage() {
+  if [ -r /sys/fs/cgroup/cpu.stat ]; then
+    while read -r key value; do
+      if [ "$key" = "usage_usec" ]; then printf '%s\n' "$value"; return; fi
+    done < /sys/fs/cgroup/cpu.stat
+  fi
+  for path in /sys/fs/cgroup/cpuacct/cpuacct.usage /sys/fs/cgroup/cpu,cpuacct/cpuacct.usage; do
+    if [ -r "$path" ]; then read -r ns < "$path"; printf '%s\n' "$((ns / 1000))"; return; fi
+  done
+}; mc_cpu_start=$(mc_cpu_usage); `
+	after := `mc_cpu_end=$(mc_cpu_usage); if [ -n "$mc_cpu_start" ] && [ -n "$mc_cpu_end" ] && [ "$mc_cpu_end" -ge "$mc_cpu_start" ] 2>/dev/null; then printf '__MC_CPU_US__=%s\n' "$((mc_cpu_end - mc_cpu_start))" >&2; fi;`
+	return before, after
+}
+
+func parseCPUTime(output string) (int64, bool, string) {
+	match := cpuTimeMarker.FindStringSubmatch(output)
+	if match == nil {
+		return 0, false, output
+	}
+	microseconds, err := strconv.ParseInt(match[1], 10, 64)
+	if err != nil {
+		return 0, false, cpuTimeMarker.ReplaceAllString(output, "")
+	}
+	return microseconds / 1000, true, cpuTimeMarker.ReplaceAllString(output, "")
+}
+
+func shellSubshell(script string) string {
+	return "(\n" + script + "\n)"
+}
+
+func shellQuote(value string) string {
+	return "'" + strings.ReplaceAll(value, "'", "'\\''") + "'"
 }
 
 type Session interface {

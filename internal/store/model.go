@@ -45,6 +45,8 @@ type Metrics struct {
 	TestsStatus  string  `json:"tests_status"` // passed|failed|timeout|skipped|error
 	TestMS       int64   `json:"test_ms"`
 	PeakMemMB    float64 `json:"peak_mem_mb"`
+	CPUTimeMS    int64   `json:"cpu_time_ms"`
+	CPUTracked   bool    `json:"cpu_tracked"`
 	FilesChanged int     `json:"files_changed"`
 	Additions    int     `json:"additions"`
 	Deletions    int     `json:"deletions"`
