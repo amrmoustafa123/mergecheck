@@ -74,6 +74,10 @@ func parseCPUTime(output string) (int64, bool, string) {
 	return microseconds / 1000, true, cpuTimeMarker.ReplaceAllString(output, "")
 }
 
+func shellSubshell(script string) string {
+	return "(\n" + script + "\n)"
+}
+
 type Session interface {
 	Exec(ctx context.Context, st Step) (Result, error)
 	Close()
