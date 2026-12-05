@@ -1,10 +1,11 @@
 package store
 
 import (
-	"database/sql"
 	"os"
 	"testing"
 	"time"
+
+	"mergecheck/internal/pgtest"
 )
 
 func review(id string, num int, inst int64) *Review {
@@ -135,9 +136,7 @@ func TestPostgres(t *testing.T) {
 	if dsn == "" {
 		t.Skip("set PG_TEST_DSN to run the Postgres suite")
 	}
-	db, _ := sql.Open("postgres", dsn)
-	db.Exec(`DROP TABLE IF EXISTS reviews, webhook_deliveries, audit_log, schema_migrations`)
-	db.Close()
+	dsn = pgtest.SchemaDSN(t, dsn)
 	s, err := OpenPG(dsn)
 	if err != nil {
 		t.Fatal(err)
