@@ -1,0 +1,7 @@
+{
+  "private": true,
+  "description": "Locally bundled dashboard chart dependency",
+  "dependencies": {
+    "chart.js": "4.4.8"
+  }
+}
