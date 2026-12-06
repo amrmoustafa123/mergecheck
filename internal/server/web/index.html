@@ -234,13 +234,18 @@ function chartOptions(){
 }
 function renderBenchmark(report){
   const policies=report?.policies||[];
+  const det=report.finding_detection||{};
+  const ci=(x)=>`${(100*x.lower).toFixed(0)}–${(100*x.upper).toFixed(0)}%`;
   $('#benchmark-summary').textContent=policies.length?
-    `Report schema v${report.schema_version} · ${report.sample_count} labelled ${report.split} cases · corpus SHA-256 ${String(report.corpus_sha256||'').slice(0,12)} · this is a small, author-created benchmark, not a blind production accuracy estimate.`:
+    `Report schema v${report.schema_version} · ${report.sample_count} labelled ${report.split} cases · scanner finding recall ${(100*det.recall).toFixed(0)}% (95% Wilson CI ${ci(det.recall_95_ci)}) from ${det.tp+det.fn} positives. Corpus SHA-256 ${String(report.corpus_sha256||'').slice(0,12)}. This small, author-created, non-blind corpus is not a production accuracy estimate.`:
     'No published benchmark results are available.';
-  $('#benchmark-table').innerHTML=policies.length?`<thead><tr><th>Policy</th><th>N</th><th>Precision</th><th>Recall</th><th>F1</th><th>False-positive rate</th><th>TP / FP / FN / TN</th></tr></thead><tbody>${policies.map(p=>`<tr><td>${esc(p.name)}</td><td class="num">${report.sample_count}</td><td>${(100*p.precision).toFixed(1)}%</td><td>${(100*p.recall).toFixed(1)}%</td><td>${(100*p.f1).toFixed(1)}%</td><td>${(100*p.false_positive_rate).toFixed(1)}%</td><td class="num">${p.tp} / ${p.fp} / ${p.fn} / ${p.tn}</td></tr>`).join('')}</tbody>`:'';
+  $('#benchmark-table').innerHTML=policies.length?`<thead><tr><th>Policy</th><th>Finding detection / policy recall (95% Wilson CI)</th><th>Precision (95% CI)</th><th>F1</th><th>False-positive rate (95% CI)</th><th>TP / FP / FN / TN</th></tr></thead><tbody>${policies.map(p=>`<tr><td>${esc(p.name)}</td><td>${(100*det.recall).toFixed(0)}% (${ci(det.recall_95_ci)}) / ${(100*p.recall).toFixed(0)}% (${ci(p.recall_95_ci)})</td><td>${(100*p.precision).toFixed(0)}% (${ci(p.precision_95_ci)})</td><td>${(100*p.f1).toFixed(1)}%</td><td>${(100*p.false_positive_rate).toFixed(0)}% (${ci(p.false_positive_rate_95_ci)})</td><td class="num">${p.tp} / ${p.fp} / ${p.fn} / ${p.tn}</td></tr>`).join('')}</tbody>`:'';
+  const categories=policies.find(p=>p.name.startsWith('strict'))?.category_recall||[];
+  $('#benchmark-summary').textContent+=categories.length?` Strict-policy recall by category: ${categories.map(c=>`${c.name} ${c.caught}/${c.total} (${ci(c.recall_95_ci)})`).join('; ')}.`:'';
   chart('benchmark-chart',{type:'bar',data:{labels:policies.map(p=>p.name),datasets:[
+    {label:'Finding detection recall',data:policies.map(()=>100*det.recall),backgroundColor:'#718096'},
+    {label:'Policy block recall',data:policies.map(p=>100*p.recall),backgroundColor:'#0b7a5a'},
     {label:'Precision',data:policies.map(p=>100*p.precision),backgroundColor:'#2850e0'},
-    {label:'Recall',data:policies.map(p=>100*p.recall),backgroundColor:'#0b7a5a'},
     {label:'F1',data:policies.map(p=>100*p.f1),backgroundColor:'#7b5bd6'},
     {label:'False-positive rate',data:policies.map(p=>100*p.false_positive_rate),backgroundColor:'#c75b1a'}
   ]},options:{...chartOptions(),scales:{...chartOptions().scales,y:{...chartOptions().scales.y,max:100,ticks:{color:'#718096',callback:v=>v+'%'}}}}});
