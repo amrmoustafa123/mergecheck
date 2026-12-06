@@ -93,6 +93,7 @@ type Review struct {
 	Error          string      `json:"error,omitempty"`
 	CreatedAt      time.Time   `json:"created_at"`
 	StartedAt      *time.Time  `json:"started_at,omitempty"`
+	FirstStartedAt *time.Time  `json:"first_started_at,omitempty"`
 	FinishedAt     *time.Time  `json:"finished_at,omitempty"`
 }
 
