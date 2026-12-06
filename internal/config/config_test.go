@@ -19,3 +19,14 @@ func TestLoadReadsBuildMetadata(t *testing.T) {
 		t.Errorf("build metadata = (%q, %q)", cfg.BuildTime, cfg.GitCommit)
 	}
 }
+
+func TestPublicAnalyticsRequiresExplicitOptIn(t *testing.T) {
+	t.Setenv("PUBLIC_ANALYTICS", "")
+	if cfg := Load(); cfg.PublicAnalytics {
+		t.Fatal("public analytics should be disabled by default")
+	}
+	t.Setenv("PUBLIC_ANALYTICS", "true")
+	if cfg := Load(); !cfg.PublicAnalytics {
+		t.Fatal("PUBLIC_ANALYTICS=true should enable public aggregates")
+	}
+}
