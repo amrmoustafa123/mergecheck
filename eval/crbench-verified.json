@@ -1,0 +1,93 @@
+{
+  "dataset": "rghosh8/cr-bench-verified",
+  "dataset_revision": "be762b011956592b5f683c354c2b962c154d7028",
+  "evaluation_mode": "AI-only known-defect detection",
+  "judge_method": "separate Gemini model; automated judgment, not human-validated",
+  "corpus_scope": "positive-only known-defect PRs; does not measure precision or false-positive rate",
+  "selected_metadata_sha256": "d7fd28fab458486ef78523583e256d4eb744b6ba8a80310bfb17dd056808bbb6",
+  "evaluated_at": "2026-12-06T01:43:07.083458825Z",
+  "sample_seed": "mergecheck-crbench-v1",
+  "requested": 174,
+  "unattempted": 0,
+  "source_rows": 174,
+  "diffs_fetched": 173,
+  "reviewed": 135,
+  "diff_skipped": 39,
+  "review_failures": 0,
+  "judge_failures": 1,
+  "sensitive_skipped": 0,
+  "evaluated": 134,
+  "known_defects_detected": 2,
+  "known_defects_missed": 132,
+  "known_defect_detection_rate": 0.014925373134328358,
+  "kddr_95_ci": {
+    "lower": 0.0041026643692217285,
+    "upper": 0.05278485617635224
+  },
+  "blocked": 31,
+  "block_rate": 0.22962962962962963,
+  "reviewer_model": "gemini-3.5-flash-lite",
+  "judge_model": "gemini-3.1-flash-lite",
+  "category_scores": [
+    {
+      "category": "Coding Bugs",
+      "detected": 1,
+      "evaluated": 1,
+      "known_defect_detection_rate": 1,
+      "recall_95_ci": {
+        "lower": 0.20654931437723745,
+        "upper": 1
+      }
+    },
+    {
+      "category": "Concurrent Bugs",
+      "detected": 0,
+      "evaluated": 1,
+      "known_defect_detection_rate": 0,
+      "recall_95_ci": {
+        "lower": 0,
+        "upper": 0.7934506856227626
+      }
+    },
+    {
+      "category": "Data Bugs",
+      "detected": 0,
+      "evaluated": 4,
+      "known_defect_detection_rate": 0,
+      "recall_95_ci": {
+        "lower": 0,
+        "upper": 0.4898908364545973
+      }
+    },
+    {
+      "category": "Interface, Integration, and System Bugs",
+      "detected": 0,
+      "evaluated": 15,
+      "known_defect_detection_rate": 0,
+      "recall_95_ci": {
+        "lower": 0,
+        "upper": 0.20388330103584856
+      }
+    },
+    {
+      "category": "Requirements, Features, and Functionality Bugs",
+      "detected": 0,
+      "evaluated": 6,
+      "known_defect_detection_rate": 0,
+      "recall_95_ci": {
+        "lower": 0,
+        "upper": 0.3903342879021653
+      }
+    },
+    {
+      "category": "Structural Bugs",
+      "detected": 1,
+      "evaluated": 107,
+      "known_defect_detection_rate": 0.009345794392523364,
+      "recall_95_ci": {
+        "lower": 0.0016516716675200986,
+        "upper": 0.051049356294803366
+      }
+    }
+  ]
+}
