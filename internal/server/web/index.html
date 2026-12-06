@@ -188,7 +188,20 @@ const stepper=r=>`<ol class="steps">${r.stages.map(s=>`<li class="${s.status}"><
 function renderRepos(){
   const g={};reviews.filter(r=>!live(r)&&r.status==='done').forEach(r=>{const k=r.owner+'/'+r.repo;const x=g[k]||(g[k]={n:0,b:0,t:r.finished_at});x.n++;if(r.verdict==='BLOCK')x.b++;if(r.finished_at>x.t)x.t=r.finished_at});
   const rows=Object.entries(g).sort((a,b)=>b[1].n-a[1].n);
-  $('#repos').innerHTML=rows.length?rows.map(([k,x])=>`<tr><td class="t">${esc(k)}</td><td class="num">${x.n}</td><td class="num">${x.b}${x.n?` (${Math.round(x.b/x.n*100)}%)`:''}</td><td class="num">${ago(x.t)}</td></tr>`).join(''):'<tr><td colspan="4" style="color:var(--mute)">No finished reviews yet.</td></tr>';
+  $('#repos').innerHTML=rows.length?rows.map(([k,x])=`<tr data-id="${k}" class="repo-row"><td class="t">${esc(k)}</td><td class="num">${x.n}</td><td class="num">${x.b}${x.n?` (${Math.round(x.b/x.n*100)}%)`:''}</td><td class="num">${ago(x.t)}</td></tr>`).join(''):'<tr><td colspan="4" style="color:var(--mute)">No finished reviews yet.</td></tr>';
+}
+
+function filterReviewsByRepo(repoKey){
+  query=`${repoKey} `;
+  filter='all';
+  document.querySelectorAll('.tools button').forEach(b=>b.dataset.f==='all'?b.setAttribute('aria-pressed','true'):'');
+  render();
+  // Select the first (most recent) review for this repo and open its drawer
+  const repoReviews = reviews.filter(r=>!live(r)&&r.owner+'/'+r.repo===repoKey&&r.status==='done');
+  if(repoReviews.length>0){
+    const latest = repoReviews.reduce((a, b)=>a.finished_at>b.finished_at?a:b);
+    open_(latest.id);
+  }
 }
 function render(){renderRepos();
   if($('#msg').textContent.startsWith('Lost')){$('#msg').textContent='';$('#msg').className=''}
@@ -244,7 +257,7 @@ function open_(id){if(id==='audit')return;selected=id;history.replaceState(null,
 async function openAudit(){selected='audit';history.replaceState(null,'','#audit');lastDrawer='';detail=null;const r=await api('/api/audit');detail={audit:(await r.json()).entries||[]};drawer()}
 function close(){selected='';history.replaceState(null,'',location.pathname);detail=null;drawer()}
 
-document.addEventListener('click',e=>{const el=e.target.closest('[data-id]');if(el)open_(el.dataset.id)});
+document.addEventListener('click',e=>{const el=e.target.closest('[data-id]');if(el){if(el.classList.contains('repo-row')){filterReviewsByRepo(el.dataset.id)}else{open_(el.dataset.id)}}});
 document.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA'].includes(document.activeElement?.tagName)){e.preventDefault();$('#q').focus();return}if(e.key==='Escape'&&selected)close();if(e.key==='Enter'){const el=e.target.closest('[data-id]');if(el)open_(el.dataset.id)}});
 $('#veil').onclick=close;
 document.querySelectorAll('.tools button').forEach(b=>b.onclick=()=>{filter=b.dataset.f;document.querySelectorAll('.tools button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
