@@ -53,7 +53,7 @@ Honest status. "Tested" means automated tests that run in CI (`go test ./...`).
 
 | Area | What exists | Verification |
 |---|---|---|
-| Evaluation | Labelled corpus of 50 changes, `mc-eval` CLI, precision / recall / FPR report | Run; results in [`eval/RESULTS.md`](eval/RESULTS.md). AI modes not scored yet (need a key) |
+| Evaluation | Labelled corpus of 50 changes plus pinned CR-Bench Verified blind AI-only evaluation | Scanner and external model results in [`eval/RESULTS.md`](eval/RESULTS.md); machine-readable run in [`eval/crbench-verified.json`](eval/crbench-verified.json) |
 | GitHub App | JWT signing, per-installation tokens (cached), repo-to-installation lookup, installation webhooks | Tested against a fake GitHub with real RSA signature checks. Not yet exercised against github.com |
 | Postgres + queue | Versioned migrations, `FOR UPDATE SKIP LOCKED` claims, leases and heartbeats, retries with backoff, same-commit dedup, webhook idempotency | Tested on real Postgres 16, and the whole pipeline suite also runs on it. Claims are tested sequentially, not under heavy concurrent load |
 | Per-repo config | `.mergecheck.yml` read from the **base branch**, strict validation, monorepo path filter | Tested |
@@ -86,6 +86,8 @@ The displayed 95%-within-10-minutes review-duration objective is a **candidate t
 The current review records do not include trustworthy per-review CPU utilization, so the dashboard does not estimate or display it. It reports measured sandbox peak memory instead.
 
 An anonymous aggregate dashboard is disabled by default. Set `PUBLIC_ANALYTICS=true` only if you intend to publish combined usage metrics from all installations. Usage summaries require at least 20 reviews in the last 30 days, show coarse count bands, suppress categories under 10, round duration/rate metrics, and contain no repository, PR, author, finding, tenant, or exact-date data. The labelled-corpus benchmark is public independently of usage aggregates. It separates whether the scanner emitted any finding from whether each policy blocks, reports category counts and 95% Wilson intervals, and is explicitly not a blind production-accuracy estimate. The current 23-case holdout is small and author-created; observed 0% false-positive rates must not be interpreted as zero real-world risk. Charts are served from the repository's pinned local Chart.js bundle; no chart code is loaded from a third-party CDN.
+
+For a separate AI-only evaluation, `cmd/mc-crbench` uses the pinned 174-case CR-Bench Verified dataset. It fetches each originating PR diff, sends only the diff and neutral metadata to the reviewer, and withholds the bug description, fix, category and severity until a distinct Gemini model judges whether the review identified the known defect. Use `GITHUB_TOKEN`, `GEMINI_API_KEY`, and optionally `GEMINI_MODEL` / `GEMINI_JUDGE_MODEL`; run `go run ./cmd/mc-crbench -limit 174 -out eval/crbench-verified.json`. The runner excludes likely secrets in changed lines, skips oversized or unavailable diffs, and reports coverage and failures separately. The committed run evaluated 134 of 174 cases (77% coverage). Its known-defect detection rate measures recall on a positive-only benchmark—not precision, false-positive rate, or production accuracy. The automated judge is not human-validated; treat results as model-judged evidence and independently review a sample before making accuracy claims. The dashboard's existing benchmark remains the separate author-created scanner corpus.
 
 ## Security model
 
