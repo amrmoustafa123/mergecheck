@@ -57,7 +57,9 @@ Reproduce with `GEMINI_API_KEY` and `GITHUB_TOKEN` configured:
 go run ./cmd/mc-crbench -limit 174 -out eval/crbench-verified.json
 ```
 
-The runner records aggregate metrics only (no PR identifiers, review text, or known-defect descriptions). It uses separate reviewer (`gemini-3.5-flash-lite`) and judge (`gemini-3.1-flash-lite`) models by default. Review prompts do not contain the benchmark's defect description, fix, severity, or category.
+The runner records aggregate metrics only (no PR identifiers, review text, or known-defect descriptions). This committed run used reviewer `gemini-3.5-flash-lite` and judge `gemini-3.1-flash-lite`. Review prompts did not contain the benchmark's defect description, fix, severity, or category.
+
+Since this baseline was collected, the production reviewer default was upgraded to `gemini-3.5-flash`, and its prompt was strengthened to encourage tracing changed behavior through affected code and checking realistic edge cases and cross-file interactions. This aims to catch more real bugs, but a stronger model and prompt are not proof of a higher score. The current CR-Bench result must remain a baseline: because it has already been inspected, repeatedly tuning against it would invalidate its use as an unbiased test. A future result should use a fresh, independently held-out set, the same judge and coverage rules, and human validation of a sample; the larger model may cost more and take longer.
 
 ## Limits of the author-created scanner evaluation
 

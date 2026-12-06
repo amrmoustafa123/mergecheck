@@ -46,7 +46,7 @@ func main() {
 		fail("GEMINI_API_KEY is required")
 	}
 	if *model == "" {
-		*model = "gemini-3.5-flash-lite"
+		*model = "gemini-3.5-flash"
 	}
 	if *judgeModel == "" {
 		*judgeModel = "gemini-3.1-flash-lite"
