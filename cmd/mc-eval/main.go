@@ -53,7 +53,7 @@ func main() {
 	var rev eval.Reviewer
 	if key := os.Getenv("GEMINI_API_KEY"); key != "" {
 		if *model == "" {
-			*model = "gemini-2.5-flash"
+			*model = "gemini-3.5-flash"
 		}
 		client := ai.New(key, *model)
 		rev = func(ctx context.Context, c eval.Case, annotated string, f []store.Finding) (*ai.Result, error) {

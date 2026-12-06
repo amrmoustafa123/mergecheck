@@ -70,7 +70,7 @@ func Load() Config {
 		AppPrivateKey: keyFromEnv(),
 		WebhookSecret: env("WEBHOOK_SECRET", ""),
 		GeminiKey:     env("GEMINI_API_KEY", ""),
-		GeminiModel:   env("GEMINI_MODEL", "gemini-2.5-flash"),
+		GeminiModel:   env("GEMINI_MODEL", "gemini-3.5-flash"),
 
 		Backend:        backend,
 		SandboxTimeout: envDur("SANDBOX_TIMEOUT", 120*time.Second),
