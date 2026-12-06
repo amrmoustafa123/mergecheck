@@ -10,6 +10,14 @@ func TestLoadUsesGo127SandboxImageByDefault(t *testing.T) {
 	}
 }
 
+func TestLoadUsesStrongerGeminiFlashModelByDefault(t *testing.T) {
+	t.Setenv("GEMINI_MODEL", "")
+
+	if got := Load().GeminiModel; got != "gemini-3.5-flash" {
+		t.Fatalf("Gemini model = %q, want %q", got, "gemini-3.5-flash")
+	}
+}
+
 func TestLoadReadsBuildMetadata(t *testing.T) {
 	t.Setenv("BUILD_TIME", "2026-12-03T03:00:00Z")
 	t.Setenv("GIT_COMMIT", "abc1234")
