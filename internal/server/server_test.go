@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -188,6 +189,72 @@ func TestTenantScopingAndRoles(t *testing.T) {
 	req.AddCookie(admin)
 	if resp, _ := http.DefaultClient.Do(req); resp.StatusCode != 415 {
 		t.Errorf("non-JSON POST must be refused, got %d", resp.StatusCode)
+	}
+}
+
+func TestInsightsTenantScopeAndPublicRedaction(t *testing.T) {
+	srv, repo, cfg := newServer(t, func(cfg *config.Config) { cfg.PublicAnalytics = true })
+	s := &Server{cfg: cfg}
+	now := time.Now().UTC()
+	for i := 1; i <= 20; i++ {
+		verdict := "APPROVE"
+		if i > 10 {
+			verdict = "BLOCK"
+		}
+		finished := now.Add(-time.Duration(i) * time.Minute)
+		findings := []store.Finding(nil)
+		if i == 1 {
+			findings = []store.Finding{{Rule: "private-rule", Source: "semgrep", Severity: "high", File: "private.env", Message: "private finding sentinel"}}
+		}
+		if _, _, err := repo.Insert(&store.Review{ID: "mine-" + strconv.Itoa(i), Owner: "private-owner", Repo: "private-repo", Number: i,
+			InstallationID: 10, Status: "done", Verdict: verdict, CreatedAt: finished.Add(-time.Minute), FinishedAt: &finished,
+			Findings: findings, Metrics: store.Metrics{TotalMS: 60_000}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	finished := now
+	for i := 1; i <= 10; i++ {
+		if _, _, err := repo.Insert(&store.Review{ID: "theirs-" + strconv.Itoa(i), Owner: "other-owner", Repo: "other-repo", Number: i,
+			InstallationID: 20, Status: "done", Verdict: "APPROVE", CreatedAt: now, FinishedAt: &finished,
+			Metrics: store.Metrics{TotalMS: 60_000}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if code, _ := get(t, srv, "/api/insights", nil); code != http.StatusUnauthorized {
+		t.Fatalf("private insights must require auth, got %d", code)
+	}
+	member := cookieFor(s, Session{Login: "alice", Installations: []int64{10}, Expires: now.Add(time.Hour).Unix()})
+	if code, body := get(t, srv, "/api/insights?repo=private-owner/private-repo", member); code != http.StatusOK ||
+		!strings.Contains(body, `"reviews":20`) || strings.Contains(body, "other-owner") {
+		t.Fatalf("private insights must remain scoped: %d %s", code, body)
+	}
+	if code, body := get(t, srv, "/api/insights?days=999", member); code != http.StatusBadRequest || !strings.Contains(body, "days must") {
+		t.Fatalf("invalid windows should be rejected: %d %s", code, body)
+	}
+	if code, body := get(t, srv, "/api/public/insights", nil); code != http.StatusOK {
+		t.Fatalf("enabled public aggregate endpoint: %d %s", code, body)
+	} else if strings.Contains(body, "private-owner") || strings.Contains(body, "private-repo") || strings.Contains(body, "other-owner") ||
+		strings.Contains(body, "private.env") || strings.Contains(body, "private finding sentinel") || strings.Contains(body, `"daily"`) ||
+		!strings.Contains(body, `"sample_band":"20-49"`) || !strings.Contains(body, `"sample_count":23`) {
+		t.Fatalf("public endpoint leaked identifiers or omitted thresholded aggregate: %s", body)
+	}
+}
+
+func TestPublicInsightsDisabledByDefault(t *testing.T) {
+	srv, _, _ := newServer(t, nil)
+	if code, _ := get(t, srv, "/api/public/insights", nil); code != http.StatusNotFound {
+		t.Fatalf("public insights should be disabled unless explicitly enabled, got %d", code)
+	}
+}
+
+func TestDashboardServesLocalChartBundle(t *testing.T) {
+	srv, _, _ := newServer(t, nil)
+	if code, body := get(t, srv, "/", nil); code != http.StatusOK || !strings.Contains(body, "benchmark-chart") || !strings.Contains(body, "/assets/chart.umd.min.js") {
+		t.Fatalf("dashboard should include the analytics charts: %d", code)
+	}
+	if code, body := get(t, srv, "/assets/chart.umd.min.js", nil); code != http.StatusOK || len(body) < 100_000 {
+		t.Fatalf("local chart library was not served: %d (%d bytes)", code, len(body))
 	}
 }
 

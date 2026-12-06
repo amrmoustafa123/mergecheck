@@ -16,13 +16,16 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
 
 	"mergecheck/internal/ai"
 	"mergecheck/internal/config"
+	"mergecheck/internal/eval"
 	"mergecheck/internal/github"
+	"mergecheck/internal/insights"
 	"mergecheck/internal/metrics"
 	"mergecheck/internal/pipeline"
 	"mergecheck/internal/scan"
@@ -31,6 +34,9 @@ import (
 
 //go:embed web/index.html
 var indexHTML []byte
+
+//go:embed web/chart.umd.min.js
+var chartJS []byte
 
 type Server struct {
 	cfg   config.Config
@@ -46,6 +52,11 @@ func New(cfg config.Config, repo store.Repo, p *pipeline.Pipeline, reg *metrics.
 	s.hooks = reg.Counter("mergecheck_webhooks_total", "Webhook deliveries by event and result.")
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /{$}", s.index)
+	mux.HandleFunc("GET /assets/chart.umd.min.js", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "public, max-age=86400")
+		_, _ = w.Write(chartJS)
+	})
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("ok")) })
 	mux.HandleFunc("GET /version", s.version)
 	mux.HandleFunc("GET /readyz", s.ready)
@@ -57,6 +68,8 @@ func New(cfg config.Config, repo store.Repo, p *pipeline.Pipeline, reg *metrics.
 	mux.HandleFunc("GET /api/reviews", s.guard(s.list))
 	mux.HandleFunc("GET /api/reviews/{id}", s.guard(s.get))
 	mux.HandleFunc("GET /api/stats", s.guard(s.stats))
+	mux.HandleFunc("GET /api/insights", s.guard(s.insights))
+	mux.HandleFunc("GET /api/public/insights", s.publicInsights)
 	mux.HandleFunc("GET /api/audit", s.guard(s.auditLog))
 	mux.HandleFunc("POST /api/reviews", s.guard(s.submit))
 	mux.HandleFunc("POST /api/reviews/{id}/retry-ai", s.guard(s.retryAI))
@@ -139,6 +152,51 @@ func (s *Server) get(w http.ResponseWriter, r *http.Request, sess Session) {
 
 func (s *Server) stats(w http.ResponseWriter, _ *http.Request, sess Session) {
 	writeJSON(w, 200, s.repo.Stats(scopeOf(sess)))
+}
+
+var repoFilterPattern = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
+
+func (s *Server) insights(w http.ResponseWriter, r *http.Request, sess Session) {
+	days := insights.DefaultWindowDays
+	if raw := r.URL.Query().Get("days"); raw != "" {
+		n, err := strconv.Atoi(raw)
+		if err != nil || n < 1 || n > insights.MaxWindowDays {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "days must be between 1 and 365"})
+			return
+		}
+		days = n
+	}
+	repoFilter := r.URL.Query().Get("repo")
+	if repoFilter != "" && !repoFilterPattern.MatchString(repoFilter) {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "repo must be in owner/repository format"})
+		return
+	}
+	report, err := eval.PublishedBenchmark()
+	if err != nil {
+		slog.Error("load published evaluation benchmark", "err", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "benchmark report unavailable"})
+		return
+	}
+	reviews := s.repo.List(5000, scopeOf(sess))
+	writeJSON(w, http.StatusOK, map[string]any{
+		"review":    insights.Build(reviews, days, repoFilter, time.Now()),
+		"benchmark": report,
+	})
+}
+
+func (s *Server) publicInsights(w http.ResponseWriter, r *http.Request) {
+	if !s.cfg.PublicAnalytics {
+		http.NotFound(w, r)
+		return
+	}
+	report, err := eval.PublishedBenchmark()
+	if err != nil {
+		slog.Error("load published evaluation benchmark", "err", err)
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "benchmark report unavailable"})
+		return
+	}
+	w.Header().Set("Cache-Control", "public, max-age=300")
+	writeJSON(w, http.StatusOK, insights.BuildPublic(s.repo.List(5000, store.Scope{All: true}), report, time.Now()))
 }
 
 func (s *Server) auditLog(w http.ResponseWriter, _ *http.Request, sess Session) {
