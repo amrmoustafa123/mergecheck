@@ -39,6 +39,8 @@ Baseline by split, for reference: dev rules 80% / 29%, dev strict 77% / 71%, hol
 ## Limits of this evaluation
 
 - Small corpus, written by the same person who wrote the rules. Treat the figures as optimistic. I also saw the holdout case names while choosing what to fix, so holdout is a sanity check, not a clean blind test.
+- `mc-eval -json-out` includes 95% Wilson confidence intervals. With only 12 negative holdout cases, observing zero false positives still has a wide upper bound; it is not evidence of zero production risk. The report separates scanner finding detection from policy blocking, since finding a medium issue and not blocking it under the default policy are different outcomes.
 - The AI reviewer has not been scored yet. Run the `ai` and `combined` modes with a key and add the table here.
 - The real test is merged pull requests from real repositories. The corpus accepts raw unified diffs (`"diff"` field in place of `"files"`), so labelled real PRs can be dropped straight in.
 - The dashboard embeds `internal/eval/benchmark.json`; CI regenerates and compares that report against the current holdout results so the chart cannot silently drift from the scanner/corpus.
+- Current holdout uncertainty is substantial: finding detection and strict-policy recall are each 8/11 (73%; 95% Wilson CI 43–90%). Default high-only block recall is 3/11 (27%; CI 10–57%). Zero false positives among 12 clean cases gives a 0–24% CI for the false-positive rate; it does not establish a zero rate.
