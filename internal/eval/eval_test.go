@@ -57,3 +57,17 @@ func TestDiffText(t *testing.T) {
 		t.Fatal(d)
 	}
 }
+
+func TestWilsonIntervalsShowSmallSampleUncertainty(t *testing.T) {
+	perfectOnSmallCorpus := IntervalFor(12, 12)
+	if perfectOnSmallCorpus.Lower < 0.75 || perfectOnSmallCorpus.Upper != 1 {
+		t.Fatalf("perfect score on 12 cases should retain a wide uncertainty interval: %+v", perfectOnSmallCorpus)
+	}
+	noFalsePositives := IntervalFor(0, 12)
+	if noFalsePositives.Lower != 0 || noFalsePositives.Upper < 0.2 {
+		t.Fatalf("zero observed false positives on 12 negatives should not imply zero risk: %+v", noFalsePositives)
+	}
+	if got := IntervalFor(0, 0); got != (Interval{}) {
+		t.Fatalf("empty denominator should be unavailable: %+v", got)
+	}
+}

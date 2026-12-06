@@ -123,7 +123,26 @@ pre{background:var(--code);border-left:4px solid var(--accent);border-radius:8px
 #gate p{color:var(--mute);margin:0 0 20px}
 #gate a{display:inline-block;padding:11px 20px;border-radius:8px;background:var(--accent);color:var(--on-accent);font-weight:600;text-decoration:none}
 .pill.n{background:var(--bg);color:var(--mute);border:1px solid var(--line)}
+.insights{margin-top:22px}
+.insight-top{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:baseline;gap:12px}
+.insight-top h2{margin:0 0 12px}
+.insight-controls{display:flex;gap:8px;flex-wrap:wrap}
+.insight-controls select{padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+.insight-kpis{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;margin:12px 0}
+.insight-kpi,.chart-card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:16px;box-shadow:0 2px 12px rgba(8,14,26,.04)}
+.insight-kpi b{display:block;font-size:23px;font-variant-numeric:tabular-nums}
+.insight-kpi span,.chart-card p{color:var(--mute);font-size:13px}
+.chart-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.chart-card h3{margin:0 0 10px;font-size:15px}
+.chart-box{position:relative;height:250px}
+.chart-card p{margin:10px 0 0}
+.benchmark-table{min-width:0;margin-top:12px;font-size:13px}
+.benchmark-table th,.benchmark-table td{padding:7px 9px}
+.bands{display:flex;gap:8px;flex-wrap:wrap}
+.bands span{padding:6px 10px;background:var(--bg);border:1px solid var(--line);border-radius:8px;font-size:13px}
+[hidden]{display:none!important}
 @media(max-width:720px){.stats{grid-template-columns:repeat(2,1fr)}.stats div:nth-child(3){border-left:0}.stats div:nth-child(n+3){border-top:1px solid var(--line)}.steps{grid-template-columns:repeat(5,minmax(52px,1fr))}.tools input{margin-left:0;width:100%}}
+@media(max-width:720px){.insight-kpis{grid-template-columns:repeat(2,1fr)}.chart-grid{grid-template-columns:1fr}}
 @media(max-width:560px){.history-repo>summary,.history-pr>summary{align-items:flex-start;flex-direction:column;gap:2px}.history-path{text-align:left}}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 </style>
@@ -135,31 +154,56 @@ pre{background:var(--code);border-left:4px solid var(--accent);border-radius:8px
     <h1 class="brand"><svg viewBox="0 0 64 64" fill="none" aria-hidden="true"><path d="M32 4L54 13V30C54 44.5 44.5 55.5 32 60C19.5 55.5 10 44.5 10 30V13L32 4Z" fill="#0e1b2e" stroke="#7d9bff" stroke-opacity=".45" stroke-width="2.5"/><path d="M23 19V42M23 23C29 23 32 27 32 33" stroke="#7d9bff" stroke-width="4" stroke-linecap="round"/><circle cx="23" cy="19" r="4" fill="#7d9bff"/><circle cx="23" cy="43" r="4" fill="#7d9bff"/><circle cx="39" cy="34" r="9" fill="#10322a" stroke="#4cd3a3" stroke-width="3"/><path d="M35.5 34L38 36.5L43 31.5" stroke="#4cd3a3" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg><span>MergeCheck<small>Pull requests, tried in a sandbox before they merge</small></span></h1>
     <div id="who"></div>
   </div>
-  <form class="submit" id="form">
+  <form class="submit private-only" id="form">
     <input id="url" type="url" required placeholder="Paste a pull request link, like https://github.com/owner/repo/pull/12" aria-label="Pull request URL">
     <button class="primary" id="go">Review PR</button>
   </form>
-  <p id="msg" role="status"></p>
+  <p id="msg" class="private-only" role="status"></p>
 </header>
 
-<section class="stats" id="stats" aria-label="Summary"></section>
+<section class="insights" id="insights" aria-label="Impact analytics">
+  <div class="insight-top">
+    <h2 id="insight-title">Impact analytics <small id="insight-window"></small></h2>
+    <div class="insight-controls private-only" id="insight-controls">
+      <label>Window <select id="insight-days" aria-label="Analytics time window"><option value="7">7 days</option><option value="30" selected>30 days</option><option value="90">90 days</option><option value="365">365 days</option></select></label>
+      <label>Repository <select id="insight-repo" aria-label="Filter analytics by repository"><option value="">All repositories</option></select></label>
+    </div>
+  </div>
+  <p id="insight-note" class="meta"></p>
+  <div class="insight-kpis" id="insight-kpis"></div>
+  <div class="chart-grid private-only" id="private-charts">
+    <article class="chart-card"><h3>Review outcomes</h3><div class="chart-box"><canvas id="outcome-chart" role="img" aria-label="Daily approved, blocked, errored, and skipped reviews"></canvas></div><p id="outcome-summary"></p></article>
+    <article class="chart-card"><h3>Review duration</h3><div class="chart-box"><canvas id="duration-chart" role="img" aria-label="Daily median review duration"></canvas></div><p id="duration-summary"></p></article>
+    <article class="chart-card"><h3>Sandbox peak memory</h3><div class="chart-box"><canvas id="memory-chart" role="img" aria-label="Daily median sandbox peak memory"></canvas></div><p id="memory-summary"></p></article>
+    <article class="chart-card"><h3>Blocked → allowed progression</h3><div class="chart-box"><canvas id="pr-chart" role="img" aria-label="Pull requests with a blocked revision and those later allowed"></canvas></div><p id="pr-summary"></p></article>
+    <article class="chart-card"><h3>Stage duration</h3><div class="chart-box"><canvas id="stage-chart" role="img" aria-label="Median, p95, and p99 duration by pipeline stage"></canvas></div><div class="tablewrap"><table class="benchmark-table" id="stage-table" aria-label="Stage duration samples and percentiles"></table></div></article>
+    <article class="chart-card"><h3>Scanner findings</h3><div class="chart-box"><canvas id="scanner-chart" role="img" aria-label="Finding counts by scanner source"></canvas></div><p id="scanner-summary"></p><div class="tablewrap"><table class="benchmark-table" id="scanner-table" aria-label="Finding counts by source and severity"></table></div></article>
+  </div>
+  <div class="chart-grid" id="public-charts" hidden>
+    <article class="chart-card"><h3>Review outcomes (coarse bands)</h3><div class="bands" id="public-outcomes"></div><p>Counts are ranges, not exact totals. Categories with fewer than 10 reviews are suppressed.</p></article>
+    <article class="chart-card"><h3>Public-data safeguards</h3><p id="public-privacy"></p></article>
+  </div>
+  <article class="chart-card" id="benchmark-panel"><h3>Benchmark quality</h3><div class="chart-box"><canvas id="benchmark-chart" role="img" aria-label="Precision, recall, and false-positive rate on the labelled holdout corpus"></canvas></div><p id="benchmark-summary"></p><div class="tablewrap"><table class="benchmark-table" id="benchmark-table" aria-label="Benchmark scores by review policy"></table></div></article>
+</section>
 
-<h2>Running now <small id="activeNote"></small></h2>
-<div class="live" id="active"></div>
+<section class="stats private-only" id="stats" aria-label="Summary"></section>
 
-<h2>Repositories</h2>
-<div class="tablewrap"><table style="min-width:520px"><thead><tr><th>Repository</th><th>Reviews</th><th>Blocked</th><th>Last review</th></tr></thead><tbody id="repos"></tbody></table></div>
+<h2 class="private-only" id="active-heading">Running now <small id="activeNote"></small></h2>
+<div class="live private-only" id="active"></div>
 
-<h2>History</h2>
-<div class="tools">
+<h2 class="private-only" id="repos-heading">Repositories</h2>
+<div class="tablewrap private-only"><table style="min-width:520px"><thead><tr><th>Repository</th><th>Reviews</th><th>Blocked</th><th>Last review</th></tr></thead><tbody id="repos"></tbody></table></div>
+
+<h2 class="private-only" id="history-heading">History</h2>
+<div class="tools private-only">
   <button data-f="all" aria-pressed="true">All</button>
   <button data-f="approved" aria-pressed="false">Approved</button>
   <button data-f="blocked" aria-pressed="false">Blocked</button>
   <button data-f="error" aria-pressed="false">Errors</button>
   <input id="q" type="search" placeholder="Filter by repo, title or author (/)" aria-label="Filter history">
 </div>
-<p class="meta">Runs are grouped by repository and pull request. Expand a PR to see its revision-by-revision verdict history.</p>
-<div class="history-groups" id="rows"></div>
+<p class="meta private-only">Runs are grouped by repository and pull request. Expand a PR to see its revision-by-revision verdict history.</p>
+<div class="history-groups private-only" id="rows"></div>
 <footer class="build-info" id="build-info" aria-live="polite">Loading build info…</footer>
 </div>
 
@@ -167,6 +211,7 @@ pre{background:var(--code);border-left:4px solid var(--accent);border-radius:8px
 <div id="veil"></div>
 <aside id="drawer" role="dialog" aria-modal="true" aria-label="Review details"></aside>
 
+<script src="/assets/chart.umd.min.js"></script>
 <script>
 const $=s=>document.querySelector(s);
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -175,12 +220,121 @@ const ago=t=>{if(!t)return '';const s=(Date.now()-new Date(t))/1000;return s<60?
 const live=r=>r.status==='queued'||r.status==='running';
 const gate=()=>{$('#gate').hidden=false};
 const api=async(p,o)=>{const r=await fetch(p,o);if(r.status===401){gate();throw new Error('auth')}return r};
-let me={},reviews=[],stats={},filter='all',query='',selected=location.hash.slice(1),detail=null,lastDrawer='';
+let me={},reviews=[],stats={},insightData=null,filter='all',query='',selected=location.hash.slice(1),detail=null,lastDrawer='',publicMode=false;
+const charts={};
+function chart(id,config){
+  if(typeof Chart==='undefined')return;
+  if(charts[id]){
+    charts[id].data=config.data;charts[id].options=config.options;charts[id].update('none');
+  }else charts[id]=new Chart($('#'+id),config);
+}
+function chartOptions(){
+  return {responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{color:'#718096'}}},
+    scales:{x:{ticks:{color:'#718096',maxTicksLimit:10},grid:{display:false}},y:{beginAtZero:true,ticks:{color:'#718096'},grid:{color:'rgba(120,130,150,.16)'}}}};
+}
+function renderBenchmark(report){
+  const policies=report?.policies||[];
+  const det=report.finding_detection||{};
+  const ci=(x)=>`${(100*x.lower).toFixed(0)}–${(100*x.upper).toFixed(0)}%`;
+  $('#benchmark-summary').textContent=policies.length?
+    `Report schema v${report.schema_version} · ${report.sample_count} labelled ${report.split} cases · scanner finding recall ${(100*det.recall).toFixed(0)}% (95% Wilson CI ${ci(det.recall_95_ci)}) from ${det.tp+det.fn} positives. Corpus SHA-256 ${String(report.corpus_sha256||'').slice(0,12)}. This small, author-created, non-blind corpus is not a production accuracy estimate.`:
+    'No published benchmark results are available.';
+  $('#benchmark-table').innerHTML=policies.length?`<thead><tr><th>Policy</th><th>Finding detection / policy recall (95% Wilson CI)</th><th>Precision (95% CI)</th><th>F1</th><th>False-positive rate (95% CI)</th><th>TP / FP / FN / TN</th></tr></thead><tbody>${policies.map(p=>`<tr><td>${esc(p.name)}</td><td>${(100*det.recall).toFixed(0)}% (${ci(det.recall_95_ci)}) / ${(100*p.recall).toFixed(0)}% (${ci(p.recall_95_ci)})</td><td>${(100*p.precision).toFixed(0)}% (${ci(p.precision_95_ci)})</td><td>${(100*p.f1).toFixed(1)}%</td><td>${(100*p.false_positive_rate).toFixed(0)}% (${ci(p.false_positive_rate_95_ci)})</td><td class="num">${p.tp} / ${p.fp} / ${p.fn} / ${p.tn}</td></tr>`).join('')}</tbody>`:'';
+  const categories=policies.find(p=>p.name.startsWith('strict'))?.category_recall||[];
+  $('#benchmark-summary').textContent+=categories.length?` Strict-policy recall by category: ${categories.map(c=>`${c.name} ${c.caught}/${c.total} (${ci(c.recall_95_ci)})`).join('; ')}.`:'';
+  chart('benchmark-chart',{type:'bar',data:{labels:policies.map(p=>p.name),datasets:[
+    {label:'Finding detection recall',data:policies.map(()=>100*det.recall),backgroundColor:'#718096'},
+    {label:'Policy block recall',data:policies.map(p=>100*p.recall),backgroundColor:'#0b7a5a'},
+    {label:'Precision',data:policies.map(p=>100*p.precision),backgroundColor:'#2850e0'},
+    {label:'F1',data:policies.map(p=>100*p.f1),backgroundColor:'#7b5bd6'},
+    {label:'False-positive rate',data:policies.map(p=>100*p.false_positive_rate),backgroundColor:'#c75b1a'}
+  ]},options:{...chartOptions(),scales:{...chartOptions().scales,y:{...chartOptions().scales.y,max:100,ticks:{color:'#718096',callback:v=>v+'%'}}}}});
+}
+function renderInsights(){
+  if(!insightData||publicMode)return;
+  const {review,benchmark}=insightData,s=review.summary;
+  $('#insight-window').textContent=`${review.window_start} – ${review.window_end}`;
+  $('#insight-note').textContent='Same-repository history only; up to 5,000 stored reviews (file store: 500). Pipeline duration is not application request latency, and CPU utilization is not instrumented; missing/error durations count as candidate-objective misses.';
+  const card=(value,label)=>`<div class="insight-kpi"><b>${esc(value)}</b><span>${esc(label)}</span></div>`;
+  const rate=value=>s.reviews?`${Math.round(100*value)}%`:'–';
+  const slo=review.slo;
+  $('#insight-kpis').innerHTML=[
+    card(s.reviews,`${s.pull_requests} PRs · ${rate(s.success_rate)} success, ${rate(s.error_rate)} errors, ${rate(s.retry_rate)} retried`),
+    card(slo.sample_count?`${slo.within_pct.toFixed(1)}%`:'Unavailable',`Candidate ≤10m objective: target ${slo.target_pct}% · ${slo.within_count}/${slo.sample_count} reviews met`),
+    card(s.blocked_then_allowed,`${s.blocked_prs} blocked PRs · ${s.blocked_unresolved} with no later allow · median time-to-green ${s.time_to_green_samples?fmtMS(s.median_time_to_green_ms):'unavailable'}`),
+    card(s.review_duration_samples?fmtMS(s.p95_review_ms):'Unavailable',`Review duration p95 / p99 ${s.review_duration_samples?fmtMS(s.p99_review_ms):'–'} · n=${s.review_duration_samples}`),
+    card(s.queue_wait_samples?fmtMS(s.p95_queue_ms):'Unavailable',`Enqueue-to-first-start p95 / p99 ${s.queue_wait_samples?fmtMS(s.p99_queue_ms):'–'} · n=${s.queue_wait_samples}`),
+    card(s.memory_samples?`${s.peak_memory_median_mb.toFixed(0)} / ${s.peak_memory_p95_mb.toFixed(0)} MB`:'Unavailable',`Peak memory median / p95 · n=${s.memory_samples}`),
+    card(s.findings_resolved+' / '+s.findings_recurring,`Finding fingerprints gone / recurring · ${s.finding_revision_comparisons} adjacent scan comparisons`),
+    card(s.distinct_revisions,`Distinct revisions · average ${s.average_revisions_per_pr.toFixed(1)} per PR`)
+  ].join('');
+  const points=review.daily||[];
+  chart('outcome-chart',{type:'bar',data:{labels:points.map(p=>p.date.slice(5)),datasets:[
+    {label:'Allowed',data:points.map(p=>p.approved),backgroundColor:'#0b7a5a',stack:'outcomes'},
+    {label:'Blocked',data:points.map(p=>p.blocked),backgroundColor:'#c75b1a',stack:'outcomes'},
+    {label:'Errors',data:points.map(p=>p.errors),backgroundColor:'#b42318',stack:'outcomes'},
+    {label:'Skipped',data:points.map(p=>p.skipped),backgroundColor:'#718096',stack:'outcomes'}
+  ]},options:{...chartOptions(),scales:{...chartOptions().scales,x:{...chartOptions().scales.x,stacked:true},y:{...chartOptions().scales.y,stacked:true}}}});
+  const withDuration=points.filter(p=>p.duration_samples>0);
+  chart('duration-chart',{type:'line',data:{labels:withDuration.map(p=>p.date.slice(5)),datasets:[
+    {label:'Median review duration (seconds)',data:withDuration.map(p=>p.median_review_ms/1000),borderColor:'#2850e0',backgroundColor:'rgba(40,80,224,.12)',fill:true,tension:.25,spanGaps:false}
+  ]},options:chartOptions()});
+  const withMemory=points.filter(p=>p.memory_samples>0);
+  chart('memory-chart',{type:'line',data:{labels:withMemory.map(p=>p.date.slice(5)),datasets:[
+    {label:'Median sandbox peak memory (MB)',data:withMemory.map(p=>p.peak_memory_median_mb),borderColor:'#0b7a5a',backgroundColor:'rgba(11,122,90,.12)',fill:true,tension:.25,spanGaps:false}
+  ]},options:chartOptions()});
+  chart('pr-chart',{type:'bar',data:{labels:['Blocked PRs','Later allowed'],datasets:[
+    {label:'Pull requests',data:[s.blocked_prs,s.blocked_then_allowed],backgroundColor:['#c75b1a','#0b7a5a']}
+  ]},options:{...chartOptions(),indexAxis:'y'}});
+  $('#pr-summary').textContent=`${s.blocked_then_allowed} of ${s.blocked_prs} PRs with a blocked revision later received an allowed revision; ${s.blocked_unresolved} have no later allow in this window. Median time-to-green uses ${s.time_to_green_samples} distinct-PR transitions.`;
+  const stages=review.stages||[];
+  chart('stage-chart',{type:'bar',data:{labels:stages.map(x=>x.name),datasets:[
+    {label:'Median (seconds)',data:stages.map(x=>x.median_ms/1000),backgroundColor:'#2850e0'},
+    {label:'P95 (seconds)',data:stages.map(x=>x.p95_ms/1000),backgroundColor:'#7b5bd6'},
+    {label:'P99 (seconds)',data:stages.map(x=>x.p99_ms/1000),backgroundColor:'#c75b1a'}
+  ]},options:{...chartOptions(),scales:{...chartOptions().scales,y:{...chartOptions().scales.y,title:{display:true,text:'Seconds',color:'#718096'}}}}});
+  $('#stage-table').innerHTML=stages.length?`<thead><tr><th>Stage</th><th>N</th><th>Median</th><th>P95</th><th>P99</th></tr></thead><tbody>${stages.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.samples}</td><td>${fmtMS(x.median_ms)}</td><td>${fmtMS(x.p95_ms)}</td><td>${fmtMS(x.p99_ms)}</td></tr>`).join('')}</tbody>`:'<tbody><tr><td colspan="5">No measured stage durations.</td></tr></tbody>';
+  const sources=Object.entries(s.findings_by_source||{}).sort((a,b)=>a[0].localeCompare(b[0]));
+  chart('scanner-chart',{type:'bar',data:{labels:sources.map(x=>x[0]),datasets:[
+    {label:'Finding events',data:sources.map(x=>x[1]),backgroundColor:'#c75b1a'}
+  ]},options:chartOptions()});
+  const severities=Object.entries(s.findings_by_severity||{}).sort((a,b)=>a[0].localeCompare(b[0]));
+  $('#scanner-table').innerHTML=sources.length?`<thead><tr><th>Source / severity</th><th>Findings</th></tr></thead><tbody>${sources.map(x=>`<tr><td>${esc(x[0])}</td><td>${x[1]}</td></tr>`).join('')}${severities.map(x=>`<tr><td>${esc(x[0])} severity</td><td>${x[1]}</td></tr>`).join('')}</tbody>`:'<tbody><tr><td colspan="2">No scanner findings in this window.</td></tr></tbody>';
+  $('#scanner-summary').textContent=`${s.findings_total} finding events; findings are counted per review, not deduplicated across PR revisions.`;
+  $('#outcome-summary').textContent=`${s.reviews} finished runs in ${review.window_days} days; outcomes shown by completion date.`;
+  $('#duration-summary').textContent=`${s.review_duration_samples} measured durations; daily median is unavailable on days with no duration samples.`;
+  $('#memory-summary').textContent=`${s.memory_samples} sampled sandbox peak-memory values; CPU utilization is not collected.`;
+  renderBenchmark(benchmark);
+}
+function renderPublic(data){
+  publicMode=true;
+  document.querySelectorAll('.private-only').forEach(el=>el.hidden=true);
+  $('#private-charts').hidden=true;
+  $('#public-charts').hidden=false;
+  $('#insight-title').firstChild.textContent='Public impact analytics ';
+  $('#insight-window').textContent='aggregate only';
+  $('#insight-note').textContent='No repository, pull request, author, finding, or tenant-level details are exposed.';
+  const u=data.usage;
+  const card=(value,label)=>`<div class="insight-kpi"><b>${esc(value)}</b><span>${esc(label)}</span></div>`;
+  $('#insight-kpis').innerHTML=u?[
+    card(u.sample_band,`Reviews in the last ${data.window_days} days (coarse band)`),
+    card(u.approval_rate_percent==null?'Suppressed':u.approval_rate_percent+'%','Rounded approval rate · only shown for sufficiently large outcome groups'),
+    card(u.p95_review_minutes==null?'Unavailable':`${u.p95_review_minutes} / ${u.p99_review_minutes} min`,'Rounded pipeline review p95 / p99 · not request latency')
+  ].join(''):[
+    card('Suppressed','Usage aggregates need at least '+data.minimum_sample+' recent reviews'),
+    card('–','Outcome and duration details are unavailable below the minimum sample')
+  ].join('');
+  $('#public-outcomes').innerHTML=u?.outcome_bands?.length?u.outcome_bands.map(x=>`<span>${esc(x.name)}: ${esc(x.band)}</span>`).join(''):'<span>Outcome categories suppressed or not available.</span>';
+  $('#public-privacy').textContent=data.privacy||'Usage metrics are aggregate only.';
+  renderBenchmark(data.benchmark);
+}
 
 async function load(){
   try{
-    const [r,s]=await Promise.all([api('/api/reviews?limit=5000').then(x=>x.json()),api('/api/stats').then(x=>x.json())]);
-    reviews=r.reviews||[];stats=s;render();
+    const params=new URLSearchParams({days:$('#insight-days').value});
+    if($('#insight-repo').value)params.set('repo',$('#insight-repo').value);
+    const [r,s,i]=await Promise.all([api('/api/reviews?limit=5000').then(x=>x.json()),api('/api/stats').then(x=>x.json()),api('/api/insights?'+params).then(x=>x.json())]);
+    reviews=r.reviews||[];stats=s;insightData=i;render();
     if(selected&&selected!=='audit'){const d=await api('/api/reviews/'+encodeURIComponent(selected));detail=d.ok?await d.json():null;drawer()}
   }catch(e){if(e.message==='auth')return;$('#msg').textContent='Lost connection to the MergeCheck server. Retrying…';$('#msg').className='err'}
   setTimeout(load,reviews.some(live)?2000:8000);
@@ -222,6 +376,15 @@ function render(){renderRepos();
   const matchingPRs=new Set(matching.map(r=>(r.owner+'/'+r.repo+'#'+r.number).toLowerCase()));
   const rows=history.filter(r=>matchingPRs.has((r.owner+'/'+r.repo+'#'+r.number).toLowerCase()));
   renderHistory(rows);
+  renderInsightRepo();
+  renderInsights();
+}
+function renderInsightRepo(){
+  if(publicMode)return;
+  const select=$('#insight-repo'),current=select.value;
+  const repos=[...new Set(reviews.map(r=>r.owner+'/'+r.repo))].sort();
+  select.innerHTML='<option value="">All repositories</option>'+repos.map(r=>`<option value="${esc(r)}">${esc(r)}</option>`).join('');
+  if(repos.includes(current))select.value=current;
 }
 
 function verdictName(r){
@@ -301,6 +464,8 @@ document.addEventListener('keydown',e=>{if(e.key==='/'&&!['INPUT','TEXTAREA'].in
 $('#veil').onclick=close;
 document.querySelectorAll('.tools button').forEach(b=>b.onclick=()=>{filter=b.dataset.f;document.querySelectorAll('.tools button').forEach(x=>x.setAttribute('aria-pressed',x===b));render()});
 $('#q').oninput=e=>{query=e.target.value.trim().toLowerCase();render()};
+$('#insight-days').onchange=refresh;
+$('#insight-repo').onchange=refresh;
 $('#form').onsubmit=async e=>{
   e.preventDefault();const msg=$('#msg'),btn=$('#go');btn.disabled=true;msg.className='';msg.textContent='Loading the pull request…';
   try{
@@ -311,12 +476,20 @@ $('#form').onsubmit=async e=>{
   }catch(err){msg.className='err';msg.textContent='Could not reach the server.'}
   btn.disabled=false;
 };
-async function refresh(){const r=await api('/api/reviews?limit=5000').then(x=>x.json());reviews=r.reviews||[];stats=await api('/api/stats').then(x=>x.json());render()}
+async function refresh(){
+  const params=new URLSearchParams({days:$('#insight-days').value});
+  if($('#insight-repo').value)params.set('repo',$('#insight-repo').value);
+  try{
+    const [r,s,i]=await Promise.all([api('/api/reviews?limit=5000').then(x=>x.json()),api('/api/stats').then(x=>x.json()),api('/api/insights?'+params).then(x=>x.json())]);
+    reviews=r.reviews||[];stats=s;insightData=i;render()
+  }catch(e){if(e.message!=='auth'){$('#msg').textContent='Analytics could not be refreshed.';$('#msg').className='err'}}
+}
 function renderWho(){
   const w=$('#who');
   const ghIcon='<svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27s1.36.09 2 .27c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>';
   const portIcon='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>';
   const links=`<a class="nav-btn gh" href="https://github.com/amrmoustafa123/mergecheck" target="_blank" rel="noopener">${ghIcon}GitHub</a><a class="nav-btn" href="https://amr.csproject.org/" target="_blank" rel="noopener">${portIcon}Portfolio</a>`;
+  if(publicMode){w.innerHTML=links+'<span>Public aggregate view</span>';return}
   if(!me.authenticated){w.innerHTML=links;return}
   w.innerHTML=links+(me.admin?'<button id="aud">Audit log</button>':'')+(me.auth_mode==='github'?`<span>${esc(me.login)}${me.admin?' (admin)':''}</span><button id="out">Sign out</button>`:'');
   if($('#aud'))$('#aud').onclick=openAudit;
@@ -333,7 +506,20 @@ async function loadBuildInfo(){
 loadBuildInfo().catch(()=>{$('#build-info').textContent='Build info unavailable'});
 async function init(){
   try{me=await (await fetch('/api/me')).json()}catch(e){me={}}
-  if(!me.authenticated){gate();return}
+  if(!me.authenticated){
+    try{
+      const response=await fetch('/api/public/insights');
+      if(response.ok){
+        renderPublic(await response.json());renderWho();
+        setInterval(async()=>{
+          try{const r=await fetch('/api/public/insights');if(r.ok)renderPublic(await r.json());else $('#insight-note').textContent='Public analytics could not be refreshed.'}
+          catch(e){$('#insight-note').textContent='Public analytics could not be refreshed.'}
+        },60000);
+        return
+      }
+    }catch(e){$('#insight-note').textContent='Public analytics could not be loaded.'}
+    gate();return
+  }
   renderWho();if(selected==='audit'){selected=''}load();
 }
 init();

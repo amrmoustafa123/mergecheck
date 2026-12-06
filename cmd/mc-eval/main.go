@@ -8,10 +8,12 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
+	"sort"
 	"strings"
 	"time"
 
@@ -25,6 +27,7 @@ func main() {
 	modes := flag.String("modes", "rules,strict", "comma list: rules, strict, ai, combined")
 	split := flag.String("split", "all", "all, dev or holdout")
 	out := flag.String("out", "", "write the Markdown report here as well")
+	jsonOut := flag.String("json-out", "", "write a reproducible JSON report here as well")
 	model := flag.String("model", os.Getenv("GEMINI_MODEL"), "Gemini model for ai modes")
 	flag.Parse()
 
@@ -39,6 +42,7 @@ func main() {
 		os.Exit(1)
 	}
 	cases := eval.Filter(all, *split)
+	corpusHash := fmt.Sprintf("%x", sha256.Sum256(raw))
 
 	policies := map[string]eval.Policy{
 		"rules":    {Name: "rules (fail on high)", FailOn: "high", Rules: true},
@@ -91,4 +95,55 @@ func main() {
 			os.Exit(1)
 		}
 	}
+	if *jsonOut != "" {
+		report := eval.BenchmarkReport{SchemaVersion: 1, Split: *split, SampleCount: len(cases), CorpusSHA256: corpusHash}
+		detected := eval.Run(context.Background(), cases, policies["rules"], nil)
+		for _, outcome := range detected {
+			hasFinding := len(outcome.Findings) > 0
+			switch {
+			case outcome.Case.ShouldBlock && hasFinding:
+				report.Detection.TP++
+			case outcome.Case.ShouldBlock && !hasFinding:
+				report.Detection.FN++
+			case !outcome.Case.ShouldBlock && hasFinding:
+				report.Detection.FP++
+			default:
+				report.Detection.TN++
+			}
+		}
+		report.Detection.Recall = ratio(report.Detection.TP, report.Detection.TP+report.Detection.FN)
+		report.Detection.RecallCI = eval.IntervalFor(report.Detection.TP, report.Detection.TP+report.Detection.FN)
+		report.Detection.FPR = ratio(report.Detection.FP, report.Detection.FP+report.Detection.TN)
+		report.Detection.FPRCI = eval.IntervalFor(report.Detection.FP, report.Detection.FP+report.Detection.TN)
+		for _, name := range order {
+			summary := results[name]
+			policy := eval.PolicyScore{Name: name, TP: summary.TP, FP: summary.FP, FN: summary.FN, TN: summary.TN,
+				Precision: summary.Precision, PrecisionCI: eval.IntervalFor(summary.TP, summary.TP+summary.FP),
+				Recall: summary.Recall, RecallCI: eval.IntervalFor(summary.TP, summary.TP+summary.FN),
+				F1: summary.F1, FPR: summary.FPR, FPRCI: eval.IntervalFor(summary.FP, summary.FP+summary.TN)}
+			for category, stats := range summary.ByCategory {
+				policy.CategoryRecall = append(policy.CategoryRecall, eval.CategoryScore{Name: category, Caught: stats.Caught, Total: stats.Total,
+					Recall: float64(stats.Caught) / float64(stats.Total), RecallCI: eval.IntervalFor(stats.Caught, stats.Total)})
+			}
+			sort.Slice(policy.CategoryRecall, func(i, j int) bool { return policy.CategoryRecall[i].Name < policy.CategoryRecall[j].Name })
+			report.Policies = append(report.Policies, policy)
+		}
+		data, err := json.MarshalIndent(report, "", "  ")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if err := os.WriteFile(*jsonOut, append(data, '\n'), 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
+
+}
+
+func ratio(a, b int) float64 {
+	if b == 0 {
+		return 0
+	}
+	return float64(a) / float64(b)
 }

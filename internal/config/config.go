@@ -44,13 +44,14 @@ type Config struct {
 	AllowedRepos []string // "owner/repo" or "owner/*"
 
 	// Dashboard access
-	AuthMode      string // none | github
-	OAuthClientID string
-	OAuthSecret   string
-	SessionSecret string
-	AdminLogins   []string
-	GitHubWebURL  string // https://github.com (override for GitHub Enterprise)
-	GitHubAPIURL  string // https://api.github.com
+	AuthMode        string // none | github
+	OAuthClientID   string
+	OAuthSecret     string
+	SessionSecret   string
+	AdminLogins     []string
+	GitHubWebURL    string // https://github.com (override for GitHub Enterprise)
+	GitHubAPIURL    string // https://api.github.com
+	PublicAnalytics bool   // expose thresholded, anonymous aggregate metrics
 }
 
 func Load() Config {
@@ -99,13 +100,14 @@ func Load() Config {
 		MaxAttempts:  envInt("MAX_ATTEMPTS", 3),
 		AllowedRepos: split(env("ALLOWED_REPOS", "")),
 
-		AuthMode:      strings.ToLower(env("AUTH_MODE", "none")),
-		OAuthClientID: env("GITHUB_OAUTH_CLIENT_ID", ""),
-		OAuthSecret:   env("GITHUB_OAUTH_CLIENT_SECRET", ""),
-		SessionSecret: env("SESSION_SECRET", ""),
-		AdminLogins:   split(env("ADMIN_LOGINS", "")),
-		GitHubWebURL:  strings.TrimRight(env("GITHUB_WEB_URL", "https://github.com"), "/"),
-		GitHubAPIURL:  strings.TrimRight(env("GITHUB_API_URL", "https://api.github.com"), "/"),
+		AuthMode:        strings.ToLower(env("AUTH_MODE", "none")),
+		OAuthClientID:   env("GITHUB_OAUTH_CLIENT_ID", ""),
+		OAuthSecret:     env("GITHUB_OAUTH_CLIENT_SECRET", ""),
+		SessionSecret:   env("SESSION_SECRET", ""),
+		AdminLogins:     split(env("ADMIN_LOGINS", "")),
+		GitHubWebURL:    strings.TrimRight(env("GITHUB_WEB_URL", "https://github.com"), "/"),
+		GitHubAPIURL:    strings.TrimRight(env("GITHUB_API_URL", "https://api.github.com"), "/"),
+		PublicAnalytics: envBool("PUBLIC_ANALYTICS", false),
 	}
 }
 
@@ -181,6 +183,14 @@ func envDur(k string, def time.Duration) time.Duration {
 		return d
 	}
 	return def
+}
+
+func envBool(k string, def bool) bool {
+	v, err := strconv.ParseBool(strings.TrimSpace(os.Getenv(k)))
+	if err != nil {
+		return def
+	}
+	return v
 }
 
 func split(s string) []string {
