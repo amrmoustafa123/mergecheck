@@ -18,8 +18,8 @@ Reproduce with `go run ./cmd/mc-eval -split all` (add `-modes rules,strict,ai,co
 | All 50, baseline | strict | 74% | 68% | 0.71 | 24% |
 | Dev (27), tuned | rules | 100% | 36% | 0.53 | 0% |
 | Dev (27), tuned | strict | 100% | 79% | 0.88 | 0% |
-| **Holdout (23), tuned** | rules | 100% | 36% | 0.53 | 0% |
-| **Holdout (23), tuned** | strict | 100% | 82% | 0.90 | 0% |
+| **Holdout (23), current** | rules | 100% | 27% | 0.43 | 0% |
+| **Holdout (23), current** | strict | 100% | 73% | 0.84 | 0% |
 
 Baseline by split, for reference: dev rules 80% / 29%, dev strict 77% / 71%, holdout rules 100% / 18%, holdout strict 70% / 64% (precision / recall).
 
@@ -33,11 +33,12 @@ Baseline by split, for reference: dev rules 80% / 29%, dev strict 77% / 71%, hol
 
 ## What the numbers say
 
-- With the default policy MergeCheck blocks secrets reliably but lets medium-severity patterns (SQL concatenation, `eval`, disabled TLS) through with a visible finding. Repos that want those blocked should set `scan.fail_on: medium`.
-- Every case still missed under `strict` is a logic bug. The static scanner cannot find those; that is the job of the sandboxed tests and the AI reviewer.
+- With the default policy MergeCheck blocks 3 of 11 labelled holdout cases and misses 8; the stricter policy blocks 8 and misses 3, with no false positives in this small sample. These rates are specific to this corpus and are not estimates of production accuracy.
+- The current `strict` holdout misses include one secret-related case (`sec-env-file`) and two logic bugs. Static rules are not a substitute for tests or contextual review.
 
 ## Limits of this evaluation
 
 - Small corpus, written by the same person who wrote the rules. Treat the figures as optimistic. I also saw the holdout case names while choosing what to fix, so holdout is a sanity check, not a clean blind test.
 - The AI reviewer has not been scored yet. Run the `ai` and `combined` modes with a key and add the table here.
 - The real test is merged pull requests from real repositories. The corpus accepts raw unified diffs (`"diff"` field in place of `"files"`), so labelled real PRs can be dropped straight in.
+- The dashboard embeds `internal/eval/benchmark.json`; CI regenerates and compares that report against the current holdout results so the chart cannot silently drift from the scanner/corpus.
