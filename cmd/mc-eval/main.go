@@ -8,6 +8,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"flag"
 	"fmt"
@@ -25,6 +26,7 @@ func main() {
 	modes := flag.String("modes", "rules,strict", "comma list: rules, strict, ai, combined")
 	split := flag.String("split", "all", "all, dev or holdout")
 	out := flag.String("out", "", "write the Markdown report here as well")
+	jsonOut := flag.String("json-out", "", "write a reproducible JSON report here as well")
 	model := flag.String("model", os.Getenv("GEMINI_MODEL"), "Gemini model for ai modes")
 	flag.Parse()
 
@@ -39,6 +41,7 @@ func main() {
 		os.Exit(1)
 	}
 	cases := eval.Filter(all, *split)
+	corpusHash := fmt.Sprintf("%x", sha256.Sum256(raw))
 
 	policies := map[string]eval.Policy{
 		"rules":    {Name: "rules (fail on high)", FailOn: "high", Rules: true},
@@ -87,6 +90,23 @@ func main() {
 	fmt.Print(md)
 	if *out != "" {
 		if err := os.WriteFile(*out, []byte(md), 0o644); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+	}
+	if *jsonOut != "" {
+		report := eval.BenchmarkReport{SchemaVersion: 1, Split: *split, SampleCount: len(cases), CorpusSHA256: corpusHash}
+		for _, name := range order {
+			summary := results[name]
+			report.Policies = append(report.Policies, eval.PolicyScore{Name: name, TP: summary.TP, FP: summary.FP, FN: summary.FN, TN: summary.TN,
+				Precision: summary.Precision, Recall: summary.Recall, F1: summary.F1, FPR: summary.FPR})
+		}
+		data, err := json.MarshalIndent(report, "", "  ")
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		if err := os.WriteFile(*jsonOut, append(data, '\n'), 0o644); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

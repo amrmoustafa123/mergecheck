@@ -23,4 +23,6 @@ jobs:
       - run: go test -count=1 ./...
       - run: go build ./...
       - name: Evaluation (scanner quality gate)
-        run: go run ./cmd/mc-eval -split holdout -modes rules,strict
+        run: |
+          go run ./cmd/mc-eval -split holdout -modes rules,strict -json-out /tmp/mergecheck-benchmark.json
+          cmp internal/eval/benchmark.json /tmp/mergecheck-benchmark.json
