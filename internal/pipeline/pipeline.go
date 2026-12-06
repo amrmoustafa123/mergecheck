@@ -336,6 +336,9 @@ func (p *Pipeline) run(ctx context.Context, rv *store.Review) error {
 	started := start.UTC()
 	_ = p.Repo.Update(id, func(r *store.Review) { // a retry starts from a clean slate
 		r.Status, r.StartedAt, r.FinishedAt, r.Error = "running", &started, nil, ""
+		if r.FirstStartedAt == nil {
+			r.FirstStartedAt = &started
+		}
 		r.Stages, r.Findings, r.AIComments = newStages(), []store.Finding{}, []store.AIComment{}
 		r.Metrics, r.LogTail, r.Verdict, r.Summary, r.Reasons, r.CommentURL = store.Metrics{TestsStatus: "skipped"}, "", "", "", nil, ""
 	})
