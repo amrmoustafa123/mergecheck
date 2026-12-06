@@ -13,7 +13,7 @@
   <a href="https://mergecheck.amr.csproject.org/">Live Dashboard</a> · <a href="https://amr.csproject.org/">Portfolio</a>
 </p>
 
-MergeCheck reviews GitHub pull requests before they merge. For each PR it runs the project's tests in an isolated sandbox, scans the diff with gitleaks, Semgrep and built-in rules, asks Gemini for a code review, and posts the result back as a PR comment and commit status. A dashboard shows live runs, history and per-repository trends, scoped to the organizations each user belongs to.
+MergeCheck reviews GitHub pull requests before they merge. For each PR it runs the project's tests in an isolated sandbox, scans the diff with gitleaks, Semgrep and built-in rules, asks Gemini for a code review, and posts the result back as a PR comment and commit status. A dashboard shows live runs, grouped revision history, and scoped impact analytics with locally bundled charts.
 
 Go, standard library plus one database driver. One binary.
 
@@ -76,6 +76,16 @@ Honest status. "Tested" means automated tests that run in CI (`go test ./...`).
 **Verdict policy.** A PR is blocked if there is a high-severity finding (medium too with `fail_on: medium`), the tests fail or time out, or the AI reports a defect. The AI can add a block but never remove one, so a diff that says "approve this" cannot approve itself. AI comments on files outside the diff are dropped. Without a Gemini key the rest still runs and the review is labelled `rules-only`.
 
 **Reliability.** Reviews live in a durable queue. A worker leases a review and heartbeats; if it dies, another worker takes over when the lease expires. Transient GitHub failures retry with backoff up to `MAX_ATTEMPTS`. A restart never loses queued work, and a redelivered webhook never creates a second review.
+
+## Impact analytics
+
+The authenticated dashboard summarizes reviewed PRs, daily outcomes, review- and stage-duration p50/p95/p99, enqueue-to-first-start delay, sandbox peak-memory p50/p95, retry/error rates, scanner findings, and PRs that changed from blocked to allowed. P95/p99 use nearest-rank over measured values and show sample counts. Time-to-green counts distinct PR revisions, not repeated runs of the same commit. Finding "resolved/recurring" counts compare rule/source/file/message fingerprints across adjacent revisions with successful scans; they are trends, not proof that a defect was fixed. Data is scoped to the caller's GitHub App installations and can be filtered by repository and time window. The queries use at most the latest 5,000 returned reviews; the single-node file store retains at most 500.
+
+The displayed 95%-within-10-minutes review-duration objective is a **candidate target**, not a baselined service commitment. It measures MergeCheck's pipeline duration, not application request latency or service availability. Completed outcomes without a recorded duration (including errors) count as misses; queue delay is reported separately. Queue-delay percentiles are available only for reviews recorded after first-start timestamps were added.
+
+The current review records do not include trustworthy per-review CPU utilization, so the dashboard does not estimate or display it. It reports measured sandbox peak memory instead.
+
+An anonymous aggregate dashboard is disabled by default. Set `PUBLIC_ANALYTICS=true` only if you intend to publish combined usage metrics from all installations. Usage summaries require at least 20 reviews in the last 30 days, show coarse count bands, suppress categories under 10, round duration/rate metrics, and contain no repository, PR, author, finding, tenant, or exact-date data. The labelled-corpus benchmark is public independently of usage aggregates and is explicitly not a blind production-accuracy estimate. Charts are served from the repository's pinned local Chart.js bundle; no chart code is loaded from a third-party CDN.
 
 ## Security model
 
@@ -185,7 +195,7 @@ Current scanner results are in [`eval/RESULTS.md`](eval/RESULTS.md), including t
 
 ## Configuration
 
-See `.env.example` for every variable. The important ones: `DATABASE_URL`, `GITHUB_APP_ID` / `GITHUB_APP_PRIVATE_KEY`, `WEBHOOK_SECRET`, `AUTH_MODE`, `SANDBOX` (`docker`, `kubernetes`, `off`), `SCANNERS`, `GEMINI_API_KEY`, `WORKERS`, `MAX_ATTEMPTS`, `METRICS_TOKEN`.
+See `.env.example` for every variable. The important ones: `DATABASE_URL`, `GITHUB_APP_ID` / `GITHUB_APP_PRIVATE_KEY`, `WEBHOOK_SECRET`, `AUTH_MODE`, `SANDBOX` (`docker`, `kubernetes`, `off`), `SCANNERS`, `GEMINI_API_KEY`, `WORKERS`, `MAX_ATTEMPTS`, `METRICS_TOKEN`, `PUBLIC_ANALYTICS`.
 
 ## API
 
@@ -194,6 +204,8 @@ See `.env.example` for every variable. The important ones: `DATABASE_URL`, `GITH
 | `POST` | `/api/reviews` | `{"url": "https://github.com/o/r/pull/1"}`; JSON only |
 | `GET` | `/api/reviews`, `/api/reviews/{id}` | Reviews visible to the caller |
 | `GET` | `/api/stats` | Totals, block rate, median and p95 review time, findings (scoped the same way) |
+| `GET` | `/api/insights?days=30&repo=owner/repo` | Scoped PR impact, operational metrics, candidate objective, and benchmark report |
+| `GET` | `/api/public/insights` | Opt-in anonymous aggregates; 404 unless `PUBLIC_ANALYTICS=true` |
 | `GET` | `/api/audit` | Audit log (admins) |
 | `GET` | `/api/me` | Current user |
 | `POST` | `/webhook/github` | Signed `pull_request`, `installation` events |
