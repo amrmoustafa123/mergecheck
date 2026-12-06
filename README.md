@@ -91,6 +91,8 @@ For a separate AI-only evaluation, `cmd/mc-crbench` uses the pinned 174-case CR-
 
 The production reviewer now defaults to the stronger `gemini-3.5-flash` model instead of the smaller Flash Lite model, and its instructions explicitly ask it to trace changed behavior through affected code, check realistic edge cases and cross-file interactions, and report only concrete, actionable defects. This is intended to improve bug detection, but may increase model cost and latency; it is not evidence that the score has improved. The committed CR-Bench score is the earlier Flash Lite baseline. Do not compare it with a new run as a controlled improvement unless the judge, coverage, and review settings are held constant and the judgments are independently checked. The CR-Bench set has already been used for a baseline, so it should not be used repeatedly to tune prompts and claim unbiased gains.
 
+See [AI reviewer improvements and evaluation](docs/ai-review-evaluation.md) for a plain-English summary, detailed benchmark methodology and baseline, caveats, reproduction instructions, and a fair plan for checking whether the reviewer catches more bugs.
+
 ## Security model
 
 Pull request code is untrusted.
