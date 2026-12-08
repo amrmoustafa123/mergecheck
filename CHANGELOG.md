@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.1.0](https://github.com/amrmoustafa123/mergecheck/compare/v1.0.0...v1.1.0) (2026-12-08)
+
+
+### Features
+
+* **server:** log commit and build time at startup ([a63677d](https://github.com/amrmoustafa123/mergecheck/commit/a63677d9b7c60fe21b713371d7468aad4052c891))
+
+
+### Bug Fixes
+
+* **dashboard:** don't falsely report "Lost connection" when server is alive ([64ee00c](https://github.com/amrmoustafa123/mergecheck/commit/64ee00c78e8ed90204b3f6eca25f0d1a23b159de))
+
 ## 1.0.0 (2026-12-08)
 
 
