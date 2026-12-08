@@ -32,8 +32,7 @@ jobs:
                 owner,
                 repo,
                 issue_number: number,
-                body: '🚀 **PR Acknowledged:** The `mergecheck-dev` bot has picked up this PR and is starting automated analysis.\n\n' +
-                         'Follow real-time progress on the [MergeCheck Dashboard](https://mergecheck.amr.csproject.org/).';
+                body: '🚀 **PR Acknowledged:** The `mergecheck-dev` bot has picked up this PR and is starting automated analysis.\n\n' + 'Follow real-time progress on the [MergeCheck Dashboard](https://mergecheck.amr.csproject.org/).'
               });
             }
 
