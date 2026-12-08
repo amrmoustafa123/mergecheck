@@ -622,6 +622,11 @@ func (p *Pipeline) finishSkipped(ctx context.Context, rv *store.Review, gh *gith
 	}
 	if canWrite {
 		_ = gh.SetStatus(ctx, rv.Owner, rv.Repo, rv.HeadSHA, "success", "Review skipped: "+why, p.link(rv.ID))
+		if final != nil {
+			if url, err := gh.UpsertComment(ctx, rv.Owner, rv.Repo, rv.Number, RenderComment(final, p.link(rv.ID))); err == nil {
+				_ = p.Repo.Update(rv.ID, func(r *store.Review) { r.CommentURL = url })
+			}
+		}
 	}
 	if final != nil && p.M != nil {
 		p.M.done(final)
