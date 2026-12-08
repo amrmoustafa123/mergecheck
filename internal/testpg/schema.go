@@ -33,11 +33,13 @@ func SchemaDSN(t *testing.T, dsn string) string {
 		t.Fatalf("open Postgres test database: %v", err)
 	}
 	t.Cleanup(func() { db.Close() })
-	if _, err := db.Exec("CREATE SCHEMA " + schema); err != nil {
+	// nosemgrep -- generated schema name is random and identifier-quoted
+	if _, err := db.Exec("CREATE SCHEMA " + pq.QuoteIdentifier(schema)); err != nil {
 		t.Fatalf("create Postgres test schema: %v", err)
 	}
 	t.Cleanup(func() {
-		if _, err := db.Exec("DROP SCHEMA " + schema + " CASCADE"); err != nil {
+		// nosemgrep -- generated schema name is random and identifier-quoted
+		if _, err := db.Exec("DROP SCHEMA " + pq.QuoteIdentifier(schema) + " CASCADE"); err != nil {
 			t.Errorf("drop Postgres test schema: %v", err)
 		}
 	})
