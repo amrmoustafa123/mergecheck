@@ -29,6 +29,7 @@ func main() {
 	if cfg.LogFormat == "json" {
 		slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 	}
+	slog.Info("MergeCheck starting", "commit", cfg.GitCommit, "built_at", cfg.BuildTime, "addr", ":"+cfg.Port)
 
 	if cfg.AuthMode == "github" {
 		if cfg.OAuthClientID == "" || cfg.OAuthSecret == "" || len(cfg.SessionSecret) < 32 || cfg.PublicURL == "" {
