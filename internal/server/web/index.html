@@ -333,8 +333,11 @@ async function load(){
   try{
     const params=new URLSearchParams({days:$('#insight-days').value});
     if($('#insight-repo').value)params.set('repo',$('#insight-repo').value);
-    const [r,s,i]=await Promise.all([api('/api/reviews?limit=5000').then(x=>x.json()),api('/api/stats').then(x=>x.json()),api('/api/insights?'+params).then(x=>x.json())]);
-    reviews=r.reviews||[];stats=s;insightData=i;render();
+    const [r,s,i]=await Promise.allSettled([api('/api/reviews?limit=5000').then(x=>x.json()),api('/api/stats').then(x=>x.json()),api('/api/insights?'+params).then(x=>x.json())]);
+    if(r.status==='fulfilled')reviews=r.value.reviews||[];
+    if(s.status==='fulfilled')stats=s.value;
+    if(i.status==='fulfilled')insightData=i.value;
+    render();
     if(selected&&selected!=='audit'){const d=await api('/api/reviews/'+encodeURIComponent(selected));detail=d.ok?await d.json():null;drawer()}
   }catch(e){if(e.message==='auth')return;$('#msg').textContent='Lost connection to the MergeCheck server. Retrying…';$('#msg').className='err'}
   setTimeout(load,reviews.some(live)?2000:8000);
@@ -493,8 +496,11 @@ async function refresh(){
   const params=new URLSearchParams({days:$('#insight-days').value});
   if($('#insight-repo').value)params.set('repo',$('#insight-repo').value);
   try{
-    const [r,s,i]=await Promise.all([api('/api/reviews?limit=5000').then(x=>x.json()),api('/api/stats').then(x=>x.json()),api('/api/insights?'+params).then(x=>x.json())]);
-    reviews=r.reviews||[];stats=s;insightData=i;render()
+    const [r,s,i]=await Promise.allSettled([api('/api/reviews?limit=5000').then(x=>x.json()),api('/api/stats').then(x=>x.json()),api('/api/insights?'+params).then(x=>x.json())]);
+    if(r.status==='fulfilled')reviews=r.value.reviews||[];
+    if(s.status==='fulfilled')stats=s.value;
+    if(i.status==='fulfilled')insightData=i.value;
+    render()
   }catch(e){if(e.message!=='auth'){$('#msg').textContent='Analytics could not be refreshed.';$('#msg').className='err'}}
 }
 function renderWho(){
