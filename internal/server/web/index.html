@@ -422,7 +422,7 @@ function renderHistory(rows){
     repo.prs.get(prKey).push(r);
   }
   const orderedRepos=[...repos.values()].sort((a,b)=>new Date(b.latest)-new Date(a.latest));
-  $('#rows').innerHTML=orderedRepos.length?orderedRepos.map(repo=>{
+  $('#rows').innerHTML=orderedRepos.length?orderedRepos.map((repo,i)=>{
     const prs=[...repo.prs.values()].map(runs=>{
       runs.sort((a,b)=>new Date(a.created_at)-new Date(b.created_at));
       const revisions=new Map();let nextRevision=0;
@@ -437,7 +437,7 @@ function renderHistory(rows){
       return {runs,latest,path:states.join(' → ')||'No completed runs'};
     }).sort((a,b)=>new Date(b.latest.created_at)-new Date(a.latest.created_at));
     const runCount=prs.reduce((n,pr)=>n+pr.runs.length,0);
-    return `<details class="history-repo"><summary><span>${esc(repo.name)}</span><span class="meta">${prs.length} PR${prs.length===1?'':'s'} · ${runCount} run${runCount===1?'':'s'}</span></summary><div class="history-prs">
+    return `<details class="history-repo"${i===0?' open':''}><summary><span>${esc(repo.name)}</span><span class="meta">${prs.length} PR${prs.length===1?'':'s'} · ${runCount} run${runCount===1?'':'s'}</span></summary><div class="history-prs">
       ${prs.map(pr=>`<details class="history-pr"><summary><span>PR #${pr.latest.number} · ${esc(pr.latest.title)}</span><span class="history-path">${esc(pr.path)} · ${pr.runs.length} run${pr.runs.length===1?'':'s'}</span></summary>
         <div class="history-runs"><table><thead><tr><th>Revision</th><th>Result</th><th>Commit</th><th>Tests</th><th>Findings</th><th>Time</th><th>Finished</th></tr></thead><tbody>
           ${pr.runs.slice().reverse().map(r=>`<tr tabindex="0" data-id="${esc(r.id)}"><td class="num">#${revisions.get(r.head_sha||r.id)}</td><td>${pill(r)}</td><td class="mono">${esc((r.head_sha||'').slice(0,7))}</td><td class="num">${esc(testText(r))}</td><td class="num">${findText(r)}</td><td class="num">${r.status==='done'?fmtMS(r.metrics.total_ms):'–'}</td><td class="num">${ago(r.finished_at)}</td></tr>`).join('')}
