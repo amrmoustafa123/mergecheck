@@ -222,6 +222,10 @@ const gate=()=>{$('#gate').hidden=false};
 const api=async(p,o)=>{const r=await fetch(p,o);if(r.status===401){gate();throw new Error('auth')}return r};
 let me={},reviews=[],stats={},insightData=null,filter='all',query='',selected=location.hash.slice(1),detail=null,lastDrawer='',publicMode=false;
 const charts={};
+const CHART_COLORS={
+  approved:'#0b7a5a',blocked:'#c75b1a',error:'#b42318',skipped:'#718096',
+  primary:'#2850e0',secondary:'#7b5bd6',muted:'#718096'
+};
 function chart(id,config){
   if(typeof Chart==='undefined')return;
   if(charts[id]){
@@ -229,7 +233,9 @@ function chart(id,config){
   }else charts[id]=new Chart($('#'+id),config);
 }
 function chartOptions(){
-  return {responsive:true,maintainAspectRatio:false,plugins:{legend:{position:'bottom',labels:{color:'#718096'}}},
+  return {responsive:true,maintainAspectRatio:false,animation:{duration:400,easing:'easeOutQuart'},
+    plugins:{legend:{position:'bottom',labels:{color:'#718096',padding:20}},
+      tooltip:{mode:'index',intersect:false,backgroundColor:'rgba(14,27,46,.85)',titleColor:'#fff',bodyColor:'#fff',padding:8,cornerRadius:6}},
     scales:{x:{ticks:{color:'#718096',maxTicksLimit:10},grid:{display:false}},y:{beginAtZero:true,ticks:{color:'#718096'},grid:{color:'rgba(120,130,150,.16)'}}}};
 }
 function renderBenchmark(report){
@@ -243,11 +249,11 @@ function renderBenchmark(report){
   const categories=policies.find(p=>p.name.startsWith('strict'))?.category_recall||[];
   $('#benchmark-summary').textContent+=categories.length?` Strict-policy recall by category: ${categories.map(c=>`${c.name} ${c.caught}/${c.total} (${ci(c.recall_95_ci)})`).join('; ')}.`:'';
   chart('benchmark-chart',{type:'bar',data:{labels:policies.map(p=>p.name),datasets:[
-    {label:'Finding detection recall',data:policies.map(()=>100*det.recall),backgroundColor:'#718096'},
-    {label:'Policy block recall',data:policies.map(p=>100*p.recall),backgroundColor:'#0b7a5a'},
-    {label:'Precision',data:policies.map(p=>100*p.precision),backgroundColor:'#2850e0'},
-    {label:'F1',data:policies.map(p=>100*p.f1),backgroundColor:'#7b5bd6'},
-    {label:'False-positive rate',data:policies.map(p=>100*p.false_positive_rate),backgroundColor:'#c75b1a'}
+    {label:'Finding detection recall',data:policies.map(()=>100*det.recall),backgroundColor:CHART_COLORS.muted},
+    {label:'Policy block recall',data:policies.map(p=>100*p.recall),backgroundColor:CHART_COLORS.approved},
+    {label:'Precision',data:policies.map(p=>100*p.precision),backgroundColor:CHART_COLORS.primary},
+    {label:'F1',data:policies.map(p=>100*p.f1),backgroundColor:CHART_COLORS.secondary},
+    {label:'False-positive rate',data:policies.map(p=>100*p.false_positive_rate),backgroundColor:CHART_COLORS.error}
   ]},options:{...chartOptions(),scales:{...chartOptions().scales,y:{...chartOptions().scales.y,max:100,ticks:{color:'#718096',callback:v=>v+'%'}}}}});
 }
 function renderInsights(){
@@ -270,33 +276,33 @@ function renderInsights(){
   ].join('');
   const points=review.daily||[];
   chart('outcome-chart',{type:'bar',data:{labels:points.map(p=>p.date.slice(5)),datasets:[
-    {label:'Allowed',data:points.map(p=>p.approved),backgroundColor:'#0b7a5a',stack:'outcomes'},
-    {label:'Blocked',data:points.map(p=>p.blocked),backgroundColor:'#c75b1a',stack:'outcomes'},
-    {label:'Errors',data:points.map(p=>p.errors),backgroundColor:'#b42318',stack:'outcomes'},
-    {label:'Skipped',data:points.map(p=>p.skipped),backgroundColor:'#718096',stack:'outcomes'}
+    {label:'Allowed',data:points.map(p=>p.approved),backgroundColor:CHART_COLORS.approved,stack:'outcomes'},
+    {label:'Blocked',data:points.map(p=>p.blocked),backgroundColor:CHART_COLORS.blocked,stack:'outcomes'},
+    {label:'Errors',data:points.map(p=>p.errors),backgroundColor:CHART_COLORS.error,stack:'outcomes'},
+    {label:'Skipped',data:points.map(p=>p.skipped),backgroundColor:CHART_COLORS.skipped,stack:'outcomes'}
   ]},options:{...chartOptions(),scales:{...chartOptions().scales,x:{...chartOptions().scales.x,stacked:true},y:{...chartOptions().scales.y,stacked:true}}}});
   const withDuration=points.filter(p=>p.duration_samples>0);
   chart('duration-chart',{type:'line',data:{labels:withDuration.map(p=>p.date.slice(5)),datasets:[
-    {label:'Median review duration (seconds)',data:withDuration.map(p=>p.median_review_ms/1000),borderColor:'#2850e0',backgroundColor:'rgba(40,80,224,.12)',fill:true,tension:.25,spanGaps:false}
+    {label:'Median review duration (seconds)',data:withDuration.map(p=>p.median_review_ms/1000),borderColor:CHART_COLORS.primary,backgroundColor:'rgba(40,80,224,.12)',fill:true,tension:.4,spanGaps:false}
   ]},options:chartOptions()});
   const withMemory=points.filter(p=>p.memory_samples>0);
   chart('memory-chart',{type:'line',data:{labels:withMemory.map(p=>p.date.slice(5)),datasets:[
-    {label:'Median sandbox peak memory (MB)',data:withMemory.map(p=>p.peak_memory_median_mb),borderColor:'#0b7a5a',backgroundColor:'rgba(11,122,90,.12)',fill:true,tension:.25,spanGaps:false}
+    {label:'Median sandbox peak memory (MB)',data:withMemory.map(p=>p.peak_memory_median_mb),borderColor:CHART_COLORS.approved,backgroundColor:'rgba(11,122,90,.12)',fill:true,tension:.4,spanGaps:false}
   ]},options:chartOptions()});
   chart('pr-chart',{type:'bar',data:{labels:['Blocked PRs','Later allowed'],datasets:[
-    {label:'Pull requests',data:[s.blocked_prs,s.blocked_then_allowed],backgroundColor:['#c75b1a','#0b7a5a']}
+    {label:'Pull requests',data:[s.blocked_prs,s.blocked_then_allowed],backgroundColor:[CHART_COLORS.blocked,CHART_COLORS.approved]}
   ]},options:{...chartOptions(),indexAxis:'y'}});
   $('#pr-summary').textContent=`${s.blocked_then_allowed} of ${s.blocked_prs} PRs with a blocked revision later received an allowed revision; ${s.blocked_unresolved} have no later allow in this window. Median time-to-green uses ${s.time_to_green_samples} distinct-PR transitions.`;
   const stages=review.stages||[];
   chart('stage-chart',{type:'bar',data:{labels:stages.map(x=>x.name),datasets:[
-    {label:'Median (seconds)',data:stages.map(x=>x.median_ms/1000),backgroundColor:'#2850e0'},
-    {label:'P95 (seconds)',data:stages.map(x=>x.p95_ms/1000),backgroundColor:'#7b5bd6'},
-    {label:'P99 (seconds)',data:stages.map(x=>x.p99_ms/1000),backgroundColor:'#c75b1a'}
+    {label:'Median (seconds)',data:stages.map(x=>x.median_ms/1000),backgroundColor:CHART_COLORS.primary},
+    {label:'P95 (seconds)',data:stages.map(x=>x.p95_ms/1000),backgroundColor:CHART_COLORS.secondary},
+    {label:'P99 (seconds)',data:stages.map(x=>x.p99_ms/1000),backgroundColor:CHART_COLORS.error}
   ]},options:{...chartOptions(),scales:{...chartOptions().scales,y:{...chartOptions().scales.y,title:{display:true,text:'Seconds',color:'#718096'}}}}});
   $('#stage-table').innerHTML=stages.length?`<thead><tr><th>Stage</th><th>N</th><th>Median</th><th>P95</th><th>P99</th></tr></thead><tbody>${stages.map(x=>`<tr><td>${esc(x.name)}</td><td>${x.samples}</td><td>${fmtMS(x.median_ms)}</td><td>${fmtMS(x.p95_ms)}</td><td>${fmtMS(x.p99_ms)}</td></tr>`).join('')}</tbody>`:'<tbody><tr><td colspan="5">No measured stage durations.</td></tr></tbody>';
   const sources=Object.entries(s.findings_by_source||{}).sort((a,b)=>a[0].localeCompare(b[0]));
   chart('scanner-chart',{type:'bar',data:{labels:sources.map(x=>x[0]),datasets:[
-    {label:'Finding events',data:sources.map(x=>x[1]),backgroundColor:'#c75b1a'}
+    {label:'Finding events',data:sources.map(x=>x[1]),backgroundColor:CHART_COLORS.error}
   ]},options:chartOptions()});
   const severities=Object.entries(s.findings_by_severity||{}).sort((a,b)=>a[0].localeCompare(b[0]));
   $('#scanner-table').innerHTML=sources.length?`<thead><tr><th>Source / severity</th><th>Findings</th></tr></thead><tbody>${sources.map(x=>`<tr><td>${esc(x[0])}</td><td>${x[1]}</td></tr>`).join('')}${severities.map(x=>`<tr><td>${esc(x[0])} severity</td><td>${x[1]}</td></tr>`).join('')}</tbody>`:'<tbody><tr><td colspan="2">No scanner findings in this window.</td></tr></tbody>';
