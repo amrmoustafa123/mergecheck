@@ -79,7 +79,7 @@ jobs:
         fi
         if [ -n "$commits" ]; then
           while IFS= read -r commit; do
-            git show -s --format=%B "$commit" | npx --yes commitlint@21.3.0 --default-config
+            git show -s --format=%B "$commit" | npx --yes commitlint@21.3.0 --config commitlint.config.cjs
           done <<< "$commits"
         fi
         echo "✅ Conventional commits check passed"
