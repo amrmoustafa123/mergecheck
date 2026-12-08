@@ -17,7 +17,7 @@ concurrency:
 jobs:
   deploy:
     if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
-    runs-on: ubuntu-latest
+    runs-on: self-hosted
     timeout-minutes: 20
     environment: production
     steps:
@@ -42,7 +42,6 @@ jobs:
         run: |
           echo "image_tag=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
           echo "built_at=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
-          echo "commit=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@v3
@@ -61,39 +60,28 @@ jobs:
             ghcr.io/${{ github.repository }}:latest
           build-args: |
             BUILD_TIME=${{ steps.metadata.outputs.built_at }}
-            GIT_COMMIT=${{ steps.metadata.outputs.commit }}
+            GIT_COMMIT=${{ github.event.workflow_run.head_sha }}
 
-      - name: Deploy to production via docker-compose
+      - name: Pull latest image and redeploy with docker-compose
         env:
-          PRODUCTION_HOST: ${{ secrets.PRODUCTION_HOST }}
-          PRODUCTION_USER: ${{ secrets.PRODUCTION_USER }}
-          PRODUCTION_SSH_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
           PRODUCTION_DATA_DIR: ${{ secrets.PRODUCTION_DATA_DIR }}
         run: |
-          mkdir -p ~/.ssh
-          echo "${PRODUCTION_SSH_KEY}" > ~/.ssh/id_ed25519
-          chmod 600 ~/.ssh/id_ed25519
-          ssh-keyscan "${PRODUCTION_HOST}" >> ~/.ssh/known_hosts 2>/dev/null
+          mkdir -p "${PRODUCTION_DATA_DIR}"
+          cd "${PRODUCTION_DATA_DIR}"
 
-          ssh -o StrictHostKeyChecking=accept-new "${PRODUCTION_USER}@${PRODUCTION_HOST}" "
-            set -e
-            mkdir -p ${PRODUCTION_DATA_DIR}
-            cd ${PRODUCTION_DATA_DIR}
+          if [ ! -f docker-compose.yml ]; then
+            curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/docker-compose.yml -o docker-compose.yml
+          fi
 
-            if [ ! -f docker-compose.yml ]; then
-              curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/docker-compose.yml -o docker-compose.yml
-            fi
+          if [ ! -f .env ]; then
+            echo 'PORT=8080' > .env
+            echo 'DATA_DIR=/data' >> .env
+            echo 'DATABASE_URL=' >> .env
+            echo 'SANDBOX=off' >> .env
+          fi
 
-            if [ ! -f .env ]; then
-              echo 'PORT=8080' > .env
-              echo 'DATA_DIR=/data' >> .env
-              echo 'DATABASE_URL=' >> .env
-              echo 'SANDBOX=off' >> .env
-            fi
-
-            docker compose pull
-            docker compose up -d --remove-orphans
-          "
+          docker compose pull
+          docker compose up -d --remove-orphans
 
       - name: Record deployment
         env:

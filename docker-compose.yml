@@ -13,7 +13,7 @@ services:
       retries: 10
 
   mergecheck:
-    build: .
+    image: ghcr.io/amrmoustafa123/mergecheck:latest
     container_name: mergecheck
     ports: ["127.0.0.1:8081:8080"]
     env_file: .env
