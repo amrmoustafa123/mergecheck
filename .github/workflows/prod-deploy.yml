@@ -33,7 +33,7 @@ jobs:
             echo "production environment already exists"
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
 
@@ -44,14 +44,14 @@ jobs:
           echo "built_at=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GitHub Container Registry
-        uses: docker/login-action@v3
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Build and push production image
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: .
           push: true
@@ -87,9 +87,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           IMAGE_TAG: ${{ steps.metadata.outputs.image_tag }}
+          GITHUB_REF: ${{ github.ref }}
         run: |
           gh api -X POST "repos/${GITHUB_REPOSITORY}/deployments" \
-            -f ref="${{ github.ref }}" \
+            -f ref="${GITHUB_REF}" \
             -f environment="production" \
             -f description="Deployed MergeCheck ${IMAGE_TAG} to production via docker" \
             -f auto_merge=false \
