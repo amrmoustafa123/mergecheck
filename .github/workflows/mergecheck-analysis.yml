@@ -9,6 +9,9 @@ on:
       repo_name:
         description: 'Source Repository'
         required: true
+  pull_request:
+    types: [opened, synchronize, reopened]
+
 
 jobs:
   run-all-checks:
