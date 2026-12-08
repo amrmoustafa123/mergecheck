@@ -30,3 +30,35 @@ jobs:
         run: |
           go run ./cmd/mc-eval -split holdout -modes rules,strict -json-out /tmp/mergecheck-benchmark.json
           cmp internal/eval/benchmark.json /tmp/mergecheck-benchmark.json
+
+  runtime-check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.23" }
+      - name: Build MergeCheck server
+        run: go build -o /tmp/mergecheck ./cmd/mergecheck
+      - name: Start server on ephemeral port and verify it loads
+        run: |
+          PORT=18081
+          DATA_DIR=$(mktemp -d)
+          export PORT DATA_DIR
+          /tmp/mergecheck &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+
+          # Wait for server to become ready (up to 30 seconds)
+          for i in $(seq 1 30); do
+            if curl -sf "http://127.0.0.1:$PORT/" >/dev/null 2>&1; then
+              echo "Server is ready on port $PORT"
+              break
+            fi
+            sleep 1
+          done
+
+          # Verify the dashboard HTML loads
+          curl -sf "http://127.0.0.1:$PORT/" -o /tmp/dashboard.html
+          grep -q "MergeCheck" /tmp/dashboard.html
+          echo "Dashboard loaded successfully"
