@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.1.1](https://github.com/amrmoustafa123/mergecheck/compare/v1.1.0...v1.1.1) (2026-12-08)
+
+
+### Bug Fixes
+
+* **dashboard:** smoother charts with consistent colors and responsiveness ([3715269](https://github.com/amrmoustafa123/mergecheck/commit/3715269165b9c8985f26ff76d045eff3386344d0))
+
 ## [1.1.0](https://github.com/amrmoustafa123/mergecheck/compare/v1.0.0...v1.1.0) (2026-12-08)
 
 
