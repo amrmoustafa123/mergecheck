@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.1.2](https://github.com/amrmoustafa123/mergecheck/compare/v1.1.1...v1.1.2) (2026-12-09)
+
+
+### Bug Fixes
+
+* **ci:** deploy to production on every push to main ([bfe54b5](https://github.com/amrmoustafa123/mergecheck/commit/bfe54b53c04734a7bbf9b2e65d1d9885b840258b))
+* **ci:** run production deploy on ubuntu-latest instead of offline self-hosted runner ([eed8c9b](https://github.com/amrmoustafa123/mergecheck/commit/eed8c9b8ee4de7691720cd940314bd1f0a431612))
+
 ## [1.1.1](https://github.com/amrmoustafa123/mergecheck/compare/v1.1.0...v1.1.1) (2026-12-08)
 
 
