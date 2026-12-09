@@ -27,17 +27,14 @@ jobs:
       - name: Run tests
         run: go test -count=1 -coverprofile=coverage.txt ./...
       - name: Upload results to Codecov
-        uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5
+        uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
-          comment:
-            layout: "diff, flags, files"
-            behavior: default
-            require_changes: false
-            require_base: false
-            require_head: true
-            hide_project_coverage: false
-      - run: go build ./...
+          fail_ci_if_error: true
+          files: ./coverage1.xml,./coverage2.xml,!./cache
+          flags: unittests
+          name: codecov-umbrella
+          verbose: true
       - name: Evaluation (scanner quality gate)
         run: |
           go run ./cmd/mc-eval -split holdout -modes rules,strict -json-out /tmp/mergecheck-benchmark.json
