@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.2.0](https://github.com/amrmoustafa123/mergecheck/compare/v1.1.2...v1.2.0) (2026-12-09)
+
+
+### Features
+
+* **ci:** run test coverage and upload to Codecov ([82e9cae](https://github.com/amrmoustafa123/mergecheck/commit/82e9caea285b09dc9001280faca8068600ff29c2))
+* **web:** redesign dashboard layout and fix initial connection error prompt ([d8c5d37](https://github.com/amrmoustafa123/mergecheck/commit/d8c5d37f6e375c7da6cd75141e238b30b0e2cafa))
+
+
+### Bug Fixes
+
+* **server:** load dashboard data by default without repo selection ([bdf9987](https://github.com/amrmoustafa123/mergecheck/commit/bdf99870c3021167153ff65901955449df95b37b))
+* update codecoverage job ([e15ad99](https://github.com/amrmoustafa123/mergecheck/commit/e15ad9944207f1bca78d4e55af47f6444b3b9faf))
+
 ## [1.1.2](https://github.com/amrmoustafa123/mergecheck/compare/v1.1.1...v1.1.2) (2026-12-09)
 
 
