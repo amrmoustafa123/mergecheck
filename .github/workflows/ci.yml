@@ -30,6 +30,13 @@ jobs:
         uses: codecov/codecov-action@0fb7174895f61a3b6b78fc075e0cd60383518dac # v5
         with:
           token: ${{ secrets.CODECOV_TOKEN }}
+          comment:
+            layout: "diff, flags, files"
+            behavior: default
+            require_changes: false
+            require_base: false
+            require_head: true
+            hide_project_coverage: false
       - run: go build ./...
       - name: Evaluation (scanner quality gate)
         run: |
