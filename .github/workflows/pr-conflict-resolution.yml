@@ -14,6 +14,8 @@ permissions:
 jobs:
   get-prs:
     runs-on: ubuntu-latest
+    permissions:
+      pull-requests: read
     outputs:
       prs: ${{ steps.set-matrix.outputs.prs }}
     steps:
