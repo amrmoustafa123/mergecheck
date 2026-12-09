@@ -1,46 +1,90 @@
 name: Production deploy (docker)
 
+# Every push to main gets a tested production deployment build: verify the
+# code, build and push an immutable commit-SHA image (plus :latest) to GHCR,
+# then redeploy the production host over SSH with docker compose. Merging a
+# PR to main is a push to main, so merged changes deploy automatically.
+# workflow_dispatch re-runs the same pipeline manually (e.g. rollback by
+# re-deploying an older ref).
 on:
-  workflow_run:
-    workflows: [ci]
-    types: [completed]
+  push:
     branches: [main]
+  workflow_dispatch:
 
 permissions:
   contents: read
   packages: write
+  deployments: write
 
 concurrency:
   group: mergecheck-production-deploy
   cancel-in-progress: false
 
 jobs:
+  verify:
+    name: Verify (tests must pass before deploying)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:16
+        env: { POSTGRES_USER: mc, POSTGRES_PASSWORD: mc, POSTGRES_DB: mctest }
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U mc" --health-interval 5s --health-retries 10
+    env:
+      PG_TEST_DSN: postgres://mc:mc@localhost:5432/mctest?sslmode=disable
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with: { go-version: "1.23" }
+      - run: test -z "$(gofmt -l .)"
+      - run: go vet ./...
+      - run: go test -count=1 ./...
+      - run: go build ./...
+      - name: Evaluation (scanner quality gate, same as ci)
+        run: |
+          go run ./cmd/mc-eval -split holdout -modes rules,strict -json-out /tmp/mergecheck-benchmark.json
+          cmp internal/eval/benchmark.json /tmp/mergecheck-benchmark.json
+      - name: Build MergeCheck server
+        run: go build -o /tmp/mergecheck ./cmd/mergecheck
+      - name: Start server on ephemeral port and verify it loads (same as ci)
+        run: |
+          PORT=18081
+          DATA_DIR=$(mktemp -d)
+          export PORT DATA_DIR
+          /tmp/mergecheck &
+          SERVER_PID=$!
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+
+          for i in $(seq 1 30); do
+            if curl -sf "http://127.0.0.1:$PORT/" >/dev/null 2>&1; then
+              echo "Server is ready on port $PORT"
+              break
+            fi
+            sleep 1
+          done
+
+          curl -sf "http://127.0.0.1:$PORT/" -o /tmp/dashboard.html
+          grep -q "MergeCheck" /tmp/dashboard.html
+          echo "Dashboard loaded successfully"
+
   deploy:
-    if: github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'
+    name: Build and deploy to production
+    needs: verify
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: production
+    environment:
+      name: production
+      url: https://mergecheck.amr.csproject.org
     steps:
-      - name: Create production environment if missing
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          if ! gh api "repos/${GITHUB_REPOSITORY}/environments/production" --silent >/dev/null 2>&1; then
-            gh api -X PUT "repos/${GITHUB_REPOSITORY}/environments/production" \
-              -f deployment_branch_policy="\"${GITHUB_REPOSITORY}:main\""
-            echo "created production environment"
-          else
-            echo "production environment already exists"
-          fi
-
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: Set image metadata
         id: metadata
         run: |
-          echo "image_tag=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "full_sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+          echo "short_sha=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
           echo "built_at=$(date -u +'%Y-%m-%dT%H:%M:%SZ')" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GitHub Container Registry
@@ -56,43 +100,104 @@ jobs:
           context: .
           push: true
           tags: |
-            ghcr.io/${{ github.repository }}:${{ steps.metadata.outputs.image_tag }}
+            ghcr.io/${{ github.repository }}:${{ steps.metadata.outputs.full_sha }}
             ghcr.io/${{ github.repository }}:latest
           build-args: |
             BUILD_TIME=${{ steps.metadata.outputs.built_at }}
-            GIT_COMMIT=${{ github.event.workflow_run.head_sha }}
+            GIT_COMMIT=${{ steps.metadata.outputs.short_sha }}
 
-      - name: Pull latest image and redeploy with docker-compose
+      # The build runs on a GitHub-hosted runner; only the redeploy touches the
+      # production host, over SSH. Required repo secrets (see README):
+      # PRODUCTION_HOST, PRODUCTION_USER, PRODUCTION_DIR, PRODUCTION_SSH_KEY.
+      - name: Redeploy production host over SSH (docker compose)
         env:
-          PRODUCTION_DATA_DIR: ${{ secrets.PRODUCTION_DATA_DIR }}
+          PRODUCTION_HOST: ${{ secrets.PRODUCTION_HOST }}
+          PRODUCTION_USER: ${{ secrets.PRODUCTION_USER }}
+          PRODUCTION_DIR: ${{ secrets.PRODUCTION_DIR }}
+          PRODUCTION_SSH_KEY: ${{ secrets.PRODUCTION_SSH_KEY }}
+          REPOSITORY: ${{ github.repository }}
+          DEPLOY_SHA: ${{ steps.metadata.outputs.full_sha }}
+          DEPLOY_IMAGE: ghcr.io/${{ github.repository }}:${{ steps.metadata.outputs.full_sha }}
+          EXPECTED_COMMIT: ${{ steps.metadata.outputs.short_sha }}
         run: |
-          mkdir -p "${PRODUCTION_DATA_DIR}"
-          cd "${PRODUCTION_DATA_DIR}"
+          set -eu
+          : "${PRODUCTION_HOST:?secret PRODUCTION_HOST is not set}"
+          : "${PRODUCTION_USER:?secret PRODUCTION_USER is not set}"
+          : "${PRODUCTION_DIR:?secret PRODUCTION_DIR is not set}"
+          : "${PRODUCTION_SSH_KEY:?secret PRODUCTION_SSH_KEY is not set}"
 
-          if [ ! -f docker-compose.yml ]; then
-            curl -fsSL https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/docker-compose.yml -o docker-compose.yml
+          install -m 700 -d ~/.ssh
+          printf '%s\n' "${PRODUCTION_SSH_KEY}" > ~/.ssh/production_deploy_key
+          chmod 600 ~/.ssh/production_deploy_key
+          ssh-keyscan -T 15 -H "${PRODUCTION_HOST}" >> ~/.ssh/known_hosts 2>/dev/null
+
+          remote_env="$(printf 'PRODUCTION_DIR=%q DEPLOY_SHA=%q DEPLOY_IMAGE=%q EXPECTED_COMMIT=%q REPOSITORY=%q' \
+            "${PRODUCTION_DIR}" "${DEPLOY_SHA}" "${DEPLOY_IMAGE}" "${EXPECTED_COMMIT}" "${REPOSITORY}")"
+
+          ssh -i ~/.ssh/production_deploy_key -o IdentitiesOnly=yes \
+            "${PRODUCTION_USER}@${PRODUCTION_HOST}" "${remote_env} bash -s" <<'REMOTE'
+          set -euo pipefail
+          cd "${PRODUCTION_DIR}"
+
+          # Refresh the compose file from the deployed commit (the repo is
+          # public). The host's .env and data/ are never touched.
+          if curl -fsSL "https://raw.githubusercontent.com/${REPOSITORY}/${DEPLOY_SHA}/docker-compose.yml" -o docker-compose.yml.next; then
+            mv docker-compose.yml.next docker-compose.yml
+          else
+            echo "::warning::could not refresh docker-compose.yml; using the existing file"
           fi
 
-          if [ ! -f .env ]; then
-            echo 'PORT=8080' > .env
-            echo 'DATA_DIR=/data' >> .env
-            echo 'DATABASE_URL=' >> .env
-            echo 'SANDBOX=off' >> .env
-          fi
+          # Promote the immutable SHA image; :latest is the fallback baked
+          # into docker-compose.yml when MERGECHECK_IMAGE is unset.
+          export MERGECHECK_IMAGE="${DEPLOY_IMAGE}"
+          docker compose pull mergecheck
+          docker compose up -d --remove-orphans mergecheck
 
-          docker compose pull
-          docker compose up -d --remove-orphans
+          # The app service publishes 127.0.0.1:8081 on the host (see
+          # docker-compose.yml). Wait until it reports the deployed commit.
+          for attempt in $(seq 1 30); do
+            if version_json="$(curl -fs http://127.0.0.1:8081/version 2>/dev/null)"; then
+              echo "production /version: ${version_json}"
+              case "${version_json}" in
+                *"\"commit\":\"${EXPECTED_COMMIT}\"}"*)
+                  echo "production is running ${EXPECTED_COMMIT}"
+                  exit 0
+                  ;;
+              esac
+            fi
+            sleep 2
+          done
+
+          echo "production did not report commit ${EXPECTED_COMMIT}" >&2
+          docker compose ps || true
+          docker compose logs --tail=30 mergecheck || true
+          exit 1
+          REMOTE
 
       - name: Record deployment
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          IMAGE_TAG: ${{ steps.metadata.outputs.image_tag }}
-          GITHUB_REF: ${{ github.ref }}
+          DEPLOY_REF: ${{ github.ref_name }}
+          DEPLOY_SHA: ${{ steps.metadata.outputs.full_sha }}
         run: |
-          gh api -X POST "repos/${GITHUB_REPOSITORY}/deployments" \
-            -f ref="${GITHUB_REF}" \
-            -f environment="production" \
-            -f description="Deployed MergeCheck ${IMAGE_TAG} to production via docker" \
-            -f auto_merge=false \
-            -f required_contexts="[]" \
-            --jq '.id' >/dev/null
+          set -eu
+          jq -n \
+            --arg ref "${DEPLOY_REF}" \
+            --arg sha "${DEPLOY_SHA}" \
+            '{
+              ref: $ref,
+              environment: "production",
+              description: ("Deployed MergeCheck " + $sha + " to production via docker"),
+              auto_merge: false,
+              required_contexts: [],
+              payload: {sha: $sha}
+            }' > /tmp/deployment.json
+          deployment_id="$(gh api -X POST "repos/${GITHUB_REPOSITORY}/deployments" \
+            --input /tmp/deployment.json --jq '.id')"
+          jq -n \
+            --arg url "https://mergecheck.amr.csproject.org" \
+            '{state: "success", environment: "production", environment_url: $url, description: "Deployment succeeded", auto_inactive: true}' \
+            > /tmp/deployment-status.json
+          gh api -X POST "repos/${GITHUB_REPOSITORY}/deployments/${deployment_id}/statuses" \
+            --input /tmp/deployment-status.json >/dev/null
+          echo "recorded deployment ${deployment_id} for ${DEPLOY_SHA}"

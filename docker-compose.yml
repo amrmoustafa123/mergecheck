@@ -13,7 +13,9 @@ services:
       retries: 10
 
   mergecheck:
-    image: ghcr.io/amrmoustafa123/mergecheck:latest
+    # prod-deploy.yml promotes an immutable commit-SHA image by setting
+    # MERGECHECK_IMAGE over SSH; :latest remains the manual-run fallback.
+    image: ${MERGECHECK_IMAGE:-ghcr.io/amrmoustafa123/mergecheck:latest}
     container_name: mergecheck
     ports: ["127.0.0.1:8081:8080"]
     env_file: .env

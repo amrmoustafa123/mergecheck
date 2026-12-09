@@ -176,22 +176,17 @@ A PR that touches none of `paths` is marked **Skipped** and gets a passing statu
 
 Merges to `main` run CI. After a successful run, Release Please evaluates conventional commits: `fix:` produces a patch release, `feat:` a minor release, and a breaking change a major release. The generated release PR is merged automatically, creating the GitHub release and tag; the workflow builds and attaches a Linux binary. Commits without a release-worthy change do not create a release.
 
-After the same successful CI run, the deployment workflow builds and pushes an immutable commit-SHA image to GHCR, validates the Kustomize output, and creates a production image-promotion PR. The workflow merges that PR automatically using `GITHUB_TOKEN`; Argo CD auto-syncs the updated manifest. The source commit must pass CI first. No `KUBECONFIG` or deployment PAT is used by GitHub Actions.
+Every push to `main` (including merged PRs) triggers `.github/workflows/prod-deploy.yml` ("Production deploy (docker)"). It re-runs the CI quality gate (gofmt, vet, tests, build, eval benchmark, runtime smoke) as a `verify` job; only if that passes does the `deploy` job build and push an immutable commit-SHA image (plus `:latest`) to GHCR, then redeploy the production host over SSH: it refreshes `docker-compose.yml` from the deployed commit, runs `docker compose pull` + `up -d` for the `mergecheck` service with `MERGECHECK_IMAGE` set to the SHA image, and waits until `GET /version` on the host reports the deployed commit before recording the deployment in the GitHub `production` environment. `workflow_dispatch` re-runs the same pipeline manually (e.g. to redeploy an older ref). Required repository secrets: `PRODUCTION_HOST`, `PRODUCTION_USER`, `PRODUCTION_DIR`, `PRODUCTION_SSH_KEY` (a dedicated deploy key whose public half is in the host user's `authorized_keys`; revoke by removing that line and the secret). The former Kustomize/Argo CD promotion workflow (`deploy.yml`) was removed: it never successfully promoted an image (it failed on the promotion-PR step) and raced the Docker deploy on the `:latest` tag. The manifests under `deploy/k8s/` remain for running MergeCheck on a real cluster.
 
 ## Deploy to Kubernetes
 
 Manifests in `deploy/k8s/`: namespaces (sandbox namespace enforces Pod Security `restricted`), gVisor RuntimeClass, least-privilege RBAC, NetworkPolicies, quota, secret template, and the Deployment, Service and Ingress. Apply in order, set `SANDBOX=kubernetes` and `K8S_RUNTIME_CLASS=gvisor`, and use Postgres (`DATABASE_URL`) so replicas share the queue. You need a CNI that enforces NetworkPolicy and nodes with gVisor (or leave the runtime class empty and accept the shared-kernel risk).
 
-Production uses Argo CD and the Kustomize overlay in `deploy/k8s/`. The overlay sets the public URL and admin login and references the existing `mergecheck-secrets` Secret; it does not create or replace that Secret. The namespace must already exist, and the cluster must be able to pull the GHCR package.
+Live production (`mergecheck.amr.csproject.org`) runs the Docker Compose stack in `docker-compose.yml` on a single host and is deployed by `prod-deploy.yml` as described above; it does not use Kubernetes or Argo CD.
 
 Each image embeds its UTC build timestamp and short commit SHA, displayed in the dashboard footer and returned by `GET /version`.
 
-For initial setup:
-
-1. In the Argo CD UI, create a `mergecheck-bootstrap` Application with repository `https://github.com/amrmoustafa123/mergecheck.git`, revision `main`, path `deploy/argocd`, destination `https://kubernetes.default.svc`, and namespace `argocd`.
-2. Leave auto-sync off and sync the bootstrap Application to create the child `mergecheck` Application.
-3. Inspect the child Application's diff against the existing `mergecheck` resources and perform its first sync manually. Confirm the Ingress, ConfigMap, Deployment, Service, and `mergecheck-secrets` reference are correct.
-4. Sync the bootstrap Application once more to apply the child's auto-sync policy from `deploy/argocd/mergecheck.yaml`. Subsequent successful main builds promote the image automatically; Argo CD syncs it without pruning resources.
+The Kustomize overlay in `deploy/k8s/` is for running MergeCheck on a real cluster instead of the Compose stack. The overlay sets the public URL and admin login and references the existing `mergecheck-secrets` Secret; it does not create or replace that Secret. The namespace must already exist, and the cluster must be able to pull the GHCR package. For GitOps-style rollout on a cluster, create a `mergecheck-bootstrap` Argo CD Application with repository `https://github.com/amrmoustafa123/mergecheck.git`, revision `main`, path `deploy/argocd`, destination `https://kubernetes.default.svc`, and namespace `argocd`, then inspect and manually sync the child `mergecheck` Application once before enabling its auto-sync policy.
 
 ## Observability
 
