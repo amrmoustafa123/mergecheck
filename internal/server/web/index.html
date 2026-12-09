@@ -392,12 +392,10 @@ function render(){renderRepos();
     :'<div class="empty">Nothing is running. Paste a pull request link above to start a review.</div>';
 
   const history=reviews.filter(r=>!live(r));
-  const matching=history.filter(r=>filter==='all'||(filter==='approved'&&r.verdict==='APPROVE'&&r.status==='done')||
+  const filtered=history.filter(r=>filter==='all'||(filter==='approved'&&r.verdict==='APPROVE'&&r.status==='done')||
     (filter==='blocked'&&r.verdict==='BLOCK'&&r.status==='done')||(filter==='error'&&r.status==='error'))
     .filter(r=>!query||(r.owner+'/'+r.repo+'#'+r.number+' '+r.title+' '+r.author).toLowerCase().includes(query));
-  const matchingPRs=new Set(matching.map(r=>(r.owner+'/'+r.repo+'#'+r.number).toLowerCase()));
-  const rows=history.filter(r=>matchingPRs.has((r.owner+'/'+r.repo+'#'+r.number).toLowerCase()));
-  renderHistory(rows);
+  renderHistory(filtered);
   renderInsightRepo();
   renderInsights();
 }
@@ -440,13 +438,13 @@ function renderHistory(rows){
       const states=[];
       for(const run of runs){const state=verdictName(run);if(states[states.length-1]!==state)states.push(state)}
       const latest=runs[runs.length-1];
-      return {runs,latest,path:states.join(' → ')||'No completed runs'};
+      return {runs,latest,path:states.join(' → ')||'No completed runs', revisions};
     }).sort((a,b)=>new Date(b.latest.created_at)-new Date(a.latest.created_at));
     const runCount=prs.reduce((n,pr)=>n+pr.runs.length,0);
     return `<details class="history-repo"${i===0?' open':''}><summary><span>${esc(repo.name)}</span><span class="meta">${prs.length} PR${prs.length===1?'':'s'} · ${runCount} run${runCount===1?'':'s'}</span></summary><div class="history-prs">
       ${prs.map(pr=>`<details class="history-pr"><summary><span>PR #${pr.latest.number} · ${esc(pr.latest.title)}</span><span class="history-path">${esc(pr.path)} · ${pr.runs.length} run${pr.runs.length===1?'':'s'}</span></summary>
         <div class="history-runs"><table><thead><tr><th>Revision</th><th>Result</th><th>Commit</th><th>Tests</th><th>Findings</th><th>Time</th><th>Finished</th></tr></thead><tbody>
-          ${pr.runs.slice().reverse().map(r=>`<tr tabindex="0" data-id="${esc(r.id)}"><td class="num">#${revisions.get(r.head_sha||r.id)}</td><td>${pill(r)}</td><td class="mono">${esc((r.head_sha||'').slice(0,7))}</td><td class="num">${esc(testText(r))}</td><td class="num">${findText(r)}</td><td class="num">${r.status==='done'?fmtMS(r.metrics.total_ms):'–'}</td><td class="num">${ago(r.finished_at)}</td></tr>`).join('')}
+          ${pr.runs.slice().reverse().map(r=>`<tr tabindex="0" data-id="${esc(r.id)}"><td class="num">#${pr.revisions.get(r.head_sha||r.id)}</td><td>${pill(r)}</td><td class="mono">${esc((r.head_sha||'').slice(0,7))}</td><td class="num">${esc(testText(r))}</td><td class="num">${findText(r)}</td><td class="num">${r.status==='done'?fmtMS(r.metrics.total_ms):'–'}</td><td class="num">${ago(r.finished_at)}</td></tr>`).join('')}
         </tbody></table></div></details>`).join('')}
     </div></details>`;
   }).join(''):'<div class="empty">'+(reviews.length?'No reviews match this filter.':'No reviews yet. Your first one will show up here.')+'</div>';
@@ -545,7 +543,8 @@ async function init(){
     }catch(e){$('#insight-note').textContent='Public analytics could not be loaded.'}
     gate();return
   }
-  renderWho();if(selected==='audit'){selected=''}load();
+  renderWho();
+  load();
 }
 init();
 </script>
