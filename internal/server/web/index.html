@@ -518,13 +518,35 @@ function renderWho(){
   if($('#aud'))$('#aud').onclick=openAudit;
   if($('#out'))$('#out').onclick=async()=>{await fetch('/auth/logout',{method:'POST'});location.reload()};
 }
+function fmtAgo(dateStr){
+  if(!dateStr)return '';
+  const d=new Date(dateStr);
+  if(isNaN(d.getTime()))return dateStr;
+  const s=(Date.now()-d.getTime())/1000;
+  if(s<60)return 'just now';
+  if(s<3600)return Math.floor(s/60)+' minutes ago';
+  if(s<86400)return Math.floor(s/3600)+' hours ago';
+  if(s<604800)return Math.floor(s/86400)+' days ago';
+  if(s<2592000)return Math.floor(s/604800)+' weeks ago';
+  if(s<31536000)return Math.floor(s/2592000)+' months ago';
+  return Math.floor(s/31536000)+' years ago';
+}
 async function loadBuildInfo(){
   const r=await fetch('/version');
   if(!r.ok)throw new Error('Build info request failed');
   const info=await r.json(),parts=[];
-  if(info.built_at)parts.push(`Last built at ${info.built_at}`);
-  if(info.commit)parts.push(`Running commit ${info.commit}`);
-  $('#build-info').textContent=parts.join(' · ')||'Build info unavailable';
+  if(info.built_at){
+    const d=new Date(info.built_at);
+    const tz=Intl.DateTimeFormat().resolvedOptions().timeZone||'';
+    const timeFormatted=isNaN(d.getTime())?info.built_at:`${d.toLocaleString()} (${tz})`;
+    const relative=fmtAgo(info.built_at);
+    parts.push(`Last built at ${timeFormatted}${relative?' · '+relative:''}`);
+  }
+  if(info.commit){
+    const shortCommit=info.commit.slice(0,7);
+    parts.push(`Running commit <a href="https://github.com/amrmoustafa123/mergecheck/commit/${esc(info.commit)}" target="_blank" rel="noopener" class="mono">${esc(shortCommit)}</a>`);
+  }
+  $('#build-info').innerHTML=parts.join(' · ')||'Build info unavailable';
 }
 loadBuildInfo().catch(()=>{$('#build-info').textContent='Build info unavailable'});
 async function init(){
