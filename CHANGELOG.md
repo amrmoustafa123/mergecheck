@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/).
 
 This project adheres to [Semantic Versioning](https://semver.org/).
 
+## [1.2.1](https://github.com/amrmoustafa123/mergecheck/compare/v1.2.0...v1.2.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* remove cron job for pr-conflict-resolution.yml ([c969134](https://github.com/amrmoustafa123/mergecheck/commit/c969134cfc55b4c438622da8d537cebf25a4831a))
+
 ## [1.2.0](https://github.com/amrmoustafa123/mergecheck/compare/v1.1.2...v1.2.0) (2026-12-09)
 
 
