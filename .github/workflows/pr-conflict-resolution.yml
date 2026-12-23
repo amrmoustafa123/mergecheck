@@ -3,8 +3,6 @@ name: PR Conflict Auto-Resolution
 on:
   pull_request:
     types: [opened, synchronize, reopened]
-  schedule:
-    - cron: '*/15 * * * *'
 
 permissions:
   contents: write
